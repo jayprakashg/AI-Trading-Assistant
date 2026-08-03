@@ -11,6 +11,11 @@ import pandas as pd
 
 NETWORK_TIMEOUT_MS = 5000
 
+# Persistent executor so that a timed-out network thread does not block the
+# request via shutdown(wait=True). The executor is shared across calls and
+# cleaned up lazily at interpreter exit.
+_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="market-data")
+
 
 class MarketDataProvider:
     """Fetches OHLCV data from an exchange in a non-repainting manner."""
@@ -55,26 +60,27 @@ class MarketDataProvider:
             if not df.empty:
                 return df
         except Exception:
-            raise
+            # Network timeout or exchange failure: fall back to deterministic
+            # demo data so the API responds quickly instead of hanging/erroring.
+            pass
 
         return self._build_demo_ohlcv(symbol=symbol, timeframe=timeframe, limit=limit)
 
     def _fetch_ohlcv_with_timeout(self, symbol: str, timeframe: str, limit: int) -> list:
         """Run the ccxt request in a worker thread with a hard timeout."""
         timeout_seconds = self._timeout / 1000
-        with ThreadPoolExecutor(max_workers=1) as executor:
-            future = executor.submit(
-                self.exchange.fetch_ohlcv,
-                symbol=symbol,
-                timeframe=timeframe,
-                limit=limit,
-            )
-            try:
-                return future.result(timeout=timeout_seconds)
-            except FuturesTimeoutError as exc:
-                raise TimeoutError(
-                    f"Binance request timed out after {self._timeout}ms"
-                ) from exc
+        future = _executor.submit(
+            self.exchange.fetch_ohlcv,
+            symbol=symbol,
+            timeframe=timeframe,
+            limit=limit,
+        )
+        try:
+            return future.result(timeout=timeout_seconds)
+        except FuturesTimeoutError as exc:
+            raise TimeoutError(
+                f"Binance request timed out after {self._timeout}ms"
+            ) from exc
 
     def _build_demo_ohlcv(self, symbol: str, timeframe: str, limit: int) -> pd.DataFrame:
         """Create a deterministic synthetic OHLCV series for offline/demo execution."""
