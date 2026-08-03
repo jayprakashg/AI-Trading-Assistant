@@ -1,0 +1,7 @@
+INFO:     127.0.0.1:60001 - "GET /api/summary HTTP/1.1" 200 OK
+[ws] connected symbol=BTCUSDT timeframe=1h
+[ws] loaded OHLCV rows=120
+[ws] sending candle close=65166.29 signal_exists=True
+[ws] sent message
+[ws] sending candle close=64888.7 signal_exists=True
+INFO:     127.0.0.1:60017 - "GET /assets/index-CB8MK1Gg.js HTTP/1.1" 200 OK

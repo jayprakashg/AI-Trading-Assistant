@@ -1,0 +1,356 @@
+from __future__ import annotations
+
+import asyncio
+import random
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from ai.explainer import AIExplanationEngine
+from config.settings import TradingConfig
+from data.market_data import MarketDataProvider
+from data.trade_journal import TradeJournal
+from dashboard.performance_dashboard import PerformanceDashboard
+from strategy.paper_trading import PaperTrader
+from strategy.trading_strategy import TradingStrategy
+
+
+PROJECT_ROOT = Path(__file__).resolve().parent
+FRONTEND_DIST = PROJECT_ROOT / "dashboard" / "frontend" / "dist"
+SPA_RESERVED_PREFIXES = ("api", "docs", "redoc", "openapi.json", "ws", "assets", "reports")
+
+
+def _signal_to_dict(signal: Any) -> dict[str, Any] | None:
+    if signal is None:
+        return None
+    return signal.to_dict()
+
+
+class RuntimeSettings(BaseModel):
+    symbol: str | None = None
+    timeframe: str | None = None
+    use_demo_data: bool | None = None
+    telegram_enabled: bool | None = None
+    risk_per_trade: float | None = None
+    min_confidence: float | None = None
+    max_position_size: float | None = None
+
+
+class TradingAssistantService:
+    def __init__(self) -> None:
+        self.config = TradingConfig()
+        self.config.ensure_directories()
+        self.data_provider = MarketDataProvider(exchange_name=self.config.exchange, use_demo_data=self.config.use_demo_data)
+        self.strategy = TradingStrategy()
+        self.explainer = AIExplanationEngine()
+        self.journal = TradeJournal()
+        self.journal.initialize()
+        self.trader = PaperTrader(journal=self.journal)
+        self.dashboard = PerformanceDashboard(self.journal)
+        self.report_path = self.config.project_root / "reports" / "performance_dashboard.html"
+        self.runtime = {
+            "symbol": self.config.symbols[0],
+            "timeframe": self.config.timeframes[0],
+            "use_demo_data": self.config.use_demo_data,
+        }
+
+    def render_dashboard(self) -> None:
+        self.dashboard.render(self.report_path)
+
+    def get_settings(self) -> dict[str, Any]:
+        return {
+            "symbols": self.config.symbols,
+            "timeframes": self.config.timeframes,
+            "symbol": self.runtime["symbol"],
+            "timeframe": self.runtime["timeframe"],
+            "use_demo_data": self.runtime["use_demo_data"],
+            "telegram_enabled": self.config.telegram_enabled,
+            "telegram_configured": bool(self.config.telegram_token and self.config.telegram_chat_id),
+            "risk_per_trade": self.config.risk_per_trade,
+            "min_confidence": self.config.min_confidence,
+            "max_position_size": self.config.max_position_size,
+            "exchange": self.config.exchange,
+        }
+
+    def update_settings(self, payload: RuntimeSettings) -> dict[str, Any]:
+        if payload.symbol and payload.symbol in self.config.symbols:
+            self.runtime["symbol"] = payload.symbol
+        if payload.timeframe and payload.timeframe in self.config.timeframes:
+            self.runtime["timeframe"] = payload.timeframe
+        if payload.use_demo_data is not None:
+            self.runtime["use_demo_data"] = payload.use_demo_data
+            self.data_provider.use_demo_data = payload.use_demo_data
+        if payload.telegram_enabled is not None:
+            self.config.telegram_enabled = payload.telegram_enabled
+        if payload.risk_per_trade is not None:
+            self.config.risk_per_trade = payload.risk_per_trade
+        if payload.min_confidence is not None:
+            self.config.min_confidence = payload.min_confidence
+        if payload.max_position_size is not None:
+            self.config.max_position_size = payload.max_position_size
+        self.render_dashboard()
+        return self.get_settings()
+
+    def market_data(self, symbol: str, timeframe: str, limit: int = 200) -> list[dict[str, Any]]:
+        df = self.data_provider.fetch_ohlcv(symbol=symbol, timeframe=timeframe, limit=limit)
+        df = df.reset_index(names=["timestamp"])
+        df["timestamp"] = df["timestamp"].astype(str)
+        return df.to_dict("records")
+
+    def market_prices(self, symbol: str, timeframe: str, limit: int = 120) -> dict[str, Any]:
+        records = self.market_data(symbol=symbol, timeframe=timeframe, limit=limit)
+        latest = records[-1] if records else {}
+        return {
+            "symbol": symbol,
+            "timeframe": timeframe,
+            "price": latest.get("close"),
+            "timestamp": latest.get("timestamp"),
+            "candles": records,
+        }
+
+    def make_signal(self, symbol: str, timeframe: str, limit: int = 200) -> dict[str, Any]:
+        df = self.data_provider.fetch_ohlcv(symbol=symbol, timeframe=timeframe, limit=limit)
+        signal = self.strategy.generate_signal(df, symbol, timeframe)
+        if signal is None:
+            return {
+                "signal": None,
+                "explanation": "No actionable trade signal was generated.",
+            }
+        return {
+            "signal": _signal_to_dict(signal),
+            "explanation": self.explainer.explain(signal),
+        }
+
+    def get_trades(self, limit: int = 100) -> list[dict[str, Any]]:
+        return self.journal.get_trades(limit=limit)
+
+    def get_summary(self) -> dict[str, Any]:
+        return self.journal.get_summary()
+
+    def build_signal_payload(
+        self,
+        current_data: pd.DataFrame,
+        symbol: str,
+        timeframe: str,
+        candle: dict[str, float],
+        timestamp: float,
+    ) -> dict[str, Any]:
+        signal = self.strategy.generate_signal(current_data, symbol, timeframe)
+        return {
+            "symbol": symbol,
+            "timeframe": timeframe,
+            "timestamp": timestamp,
+            "price": candle["c"],
+            "signal": _signal_to_dict(signal),
+            "explanation": self.explainer.explain(signal) if signal else "No actionable trade signal was generated.",
+            "summary": self.get_summary(),
+            "trades": self.get_trades(limit=10),
+        }
+
+
+_assistant: TradingAssistantService | None = None
+
+
+def get_assistant() -> TradingAssistantService:
+    global _assistant
+    if _assistant is None:
+        _assistant = TradingAssistantService()
+    return _assistant
+
+
+app = FastAPI(title="AI Trading Assistant Dashboard", version="1.0.0")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"] if FRONTEND_DIST.exists() else ["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+if FRONTEND_DIST.exists():
+    app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="assets")
+
+REPORTS_DIR = PROJECT_ROOT / "reports"
+REPORTS_DIR.mkdir(parents=True, exist_ok=True)
+app.mount("/reports", StaticFiles(directory=REPORTS_DIR), name="reports")
+
+
+@app.get("/api/settings")
+async def read_settings() -> dict[str, Any]:
+    return await asyncio.to_thread(get_assistant().get_settings)
+
+
+@app.post("/api/settings")
+async def update_settings(settings: RuntimeSettings) -> dict[str, Any]:
+    return await asyncio.to_thread(get_assistant().update_settings, settings)
+
+
+@app.get("/api/market-data")
+async def read_market_data(
+    symbol: str = Query(..., min_length=1),
+    timeframe: str = Query(..., min_length=1),
+    limit: int = Query(120, ge=10, le=500),
+) -> list[dict[str, Any]]:
+    return await asyncio.to_thread(get_assistant().market_data, symbol, timeframe, limit)
+
+
+@app.get("/api/market-prices")
+async def read_market_prices(
+    symbol: str = Query(..., min_length=1),
+    timeframe: str = Query(..., min_length=1),
+    limit: int = Query(120, ge=10, le=500),
+) -> dict[str, Any]:
+    return await asyncio.to_thread(get_assistant().market_prices, symbol, timeframe, limit)
+
+
+@app.get("/api/signal")
+async def read_signal(
+    symbol: str = Query(..., min_length=1),
+    timeframe: str = Query(..., min_length=1),
+) -> dict[str, Any]:
+    return await asyncio.to_thread(get_assistant().make_signal, symbol, timeframe)
+
+
+@app.get("/api/explanation")
+async def read_explanation(
+    symbol: str = Query(..., min_length=1),
+    timeframe: str = Query(..., min_length=1),
+) -> dict[str, Any]:
+    return await asyncio.to_thread(get_assistant().make_signal, symbol, timeframe)
+
+
+@app.get("/api/trades")
+async def read_trades(limit: int = Query(100, ge=1, le=200)) -> list[dict[str, Any]]:
+    return await asyncio.to_thread(get_assistant().get_trades, limit)
+
+
+@app.get("/api/summary")
+async def read_summary() -> dict[str, Any]:
+    return await asyncio.to_thread(get_assistant().get_summary)
+
+
+@app.post("/api/clear-trades")
+async def clear_trades() -> dict[str, Any]:
+    assistant = get_assistant()
+
+    def _clear() -> dict[str, Any]:
+        assistant.trader.open_positions.clear()
+        assistant.journal.reset()
+        return {
+            "success": True,
+            "summary": assistant.get_summary(),
+            "trades": assistant.get_trades(limit=10),
+        }
+
+    return await asyncio.to_thread(_clear)
+
+
+@app.get("/api/telegram-status")
+async def read_telegram_status() -> dict[str, Any]:
+    assistant = get_assistant()
+    return {
+        "telegram_enabled": assistant.config.telegram_enabled,
+        "telegram_configured": bool(assistant.config.telegram_token and assistant.config.telegram_chat_id),
+        "chat_id": assistant.config.telegram_chat_id,
+        "exchange": assistant.config.exchange,
+    }
+
+
+@app.get("/api/report")
+async def read_report() -> dict[str, Any]:
+    await asyncio.to_thread(get_assistant().render_dashboard)
+    return {"report_url": "/reports/performance_dashboard.html"}
+
+
+@app.websocket("/ws/signals")
+async def websocket_signals(websocket: WebSocket) -> None:
+    await websocket.accept()
+    symbol = websocket.query_params.get("symbol", "BTCUSDT")
+    timeframe = websocket.query_params.get("timeframe", "1h")
+    assistant = get_assistant()
+    try:
+        current_data = await asyncio.to_thread(
+            assistant.data_provider.fetch_ohlcv,
+            symbol,
+            timeframe,
+            120,
+        )
+        last_close = float(current_data["close"].iloc[-1]) if not current_data.empty else 100.0
+        while True:
+            next_close = last_close * (1 + random.uniform(-0.005, 0.005))
+            next_open = last_close
+            next_high = max(next_open, next_close) * 1.002
+            next_low = min(next_open, next_close) * 0.998
+            candle = {
+                "o": round(next_open, 2),
+                "h": round(next_high, 2),
+                "l": round(next_low, 2),
+                "c": round(next_close, 2),
+                "v": round(1000 + random.random() * 100, 2),
+            }
+            current_data = pd.concat(
+                [
+                    current_data,
+                    pd.DataFrame([
+                        {
+                            "open": candle["o"],
+                            "high": candle["h"],
+                            "low": candle["l"],
+                            "close": candle["c"],
+                            "volume": candle["v"],
+                        }
+                    ]),
+                ],
+                ignore_index=True,
+            )
+            if len(current_data) > 200:
+                current_data = current_data.iloc[1:].reset_index(drop=True)
+            timestamp = asyncio.get_running_loop().time()
+            payload = await asyncio.to_thread(
+                assistant.build_signal_payload,
+                current_data,
+                symbol,
+                timeframe,
+                candle,
+                timestamp,
+            )
+            await websocket.send_json({"type": "signal_update", "data": payload})
+            last_close = next_close
+            await asyncio.sleep(3)
+    except WebSocketDisconnect:
+        return
+    except Exception as exc:
+        await websocket.close(code=1011, reason=str(exc))
+
+
+@app.get("/favicon.svg")
+def favicon() -> FileResponse:
+    icon_file = FRONTEND_DIST / "favicon.svg"
+    if icon_file.exists():
+        return FileResponse(icon_file)
+    raise HTTPException(status_code=404, detail="Favicon not found")
+
+
+@app.get("/")
+def serve_app() -> FileResponse:
+    index_file = FRONTEND_DIST / "index.html"
+    if index_file.exists():
+        return FileResponse(index_file)
+    raise HTTPException(status_code=404, detail="Dashboard build not found")
+
+
+@app.get("/{full_path:path}")
+def serve_spa(full_path: str) -> FileResponse:
+    if full_path in SPA_RESERVED_PREFIXES or full_path.startswith("api/") or full_path.startswith("ws/"):
+        raise HTTPException(status_code=404, detail="Not found")
+    index_file = FRONTEND_DIST / "index.html"
+    if index_file.exists():
+        return FileResponse(index_file)
+    raise HTTPException(status_code=404, detail="Dashboard build not found")

@@ -1,0 +1,15 @@
+# Python artifacts
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.venv/
+
+# SQLite and runtime data
+*.sqlite
+logs/
+reports/
+
+# Node and frontend artifacts
+dashboard/frontend/node_modules/
+dashboard/frontend/dist/

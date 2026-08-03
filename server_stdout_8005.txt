@@ -1,0 +1,2 @@
+[ws] connected symbol=BTCUSDT timeframe=1h
+[ws] loaded OHLCV rows=120

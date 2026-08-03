@@ -1,0 +1,22 @@
+INFO:     Started server process [15672]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8004 (Press CTRL+C to quit)
+DEBUG:    = connection is CONNECTING
+DEBUG:    < GET /ws/signals?symbol=BTCUSDT&timeframe=1h HTTP/1.1
+DEBUG:    < upgrade: websocket
+DEBUG:    < host: 127.0.0.1:8004
+DEBUG:    < origin: http://127.0.0.1:8004
+DEBUG:    < sec-websocket-key: 3V1V9LyEC9dRQpHt1M54kA==
+DEBUG:    < sec-websocket-version: 13
+DEBUG:    < connection: Upgrade
+INFO:     127.0.0.1:60673 - "WebSocket /ws/signals?symbol=BTCUSDT&timeframe=1h" [accepted]
+DEBUG:    > HTTP/1.1 101 Switching Protocols
+DEBUG:    > Date: Thu, 30 Jul 2026 17:19:49 GMT
+DEBUG:    > Upgrade: websocket
+DEBUG:    > Connection: Upgrade
+DEBUG:    > Sec-WebSocket-Accept: vdBheCifRMR5x8ZVIt6LImiwa/M=
+DEBUG:    > date: Thu, 30 Jul 2026 17:19:48 GMT
+DEBUG:    > server: uvicorn
+DEBUG:    = connection is OPEN
+INFO:     connection open
