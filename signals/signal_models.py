@@ -19,6 +19,7 @@ class TradeSignal:
     risk_reward: float
     confidence: float
     explanation: str
+    signal_reason: str = ""
     created_at: Optional[str] = None
     metadata: dict = field(default_factory=dict)
 
@@ -34,5 +35,7 @@ class TradeSignal:
             "risk_reward": self.risk_reward,
             "confidence": self.confidence,
             "explanation": self.explanation,
+            "signal_reason": self.signal_reason,
             "metadata": self.metadata,
         }
+

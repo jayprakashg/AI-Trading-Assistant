@@ -30,14 +30,57 @@ class TechnicalIndicators:
         """Calculate an exponential moving average."""
         return series.ewm(span=period, adjust=False).mean()
 
+    def calculate_atr(self, df: pd.DataFrame, period: int = 14) -> pd.Series:
+        """Calculate the Average True Range (Wilder smoothing) for volatility."""
+        if df.empty or "high" not in df or "low" not in df or "close" not in df:
+            return pd.Series(dtype=float)
+        high = df["high"].astype(float)
+        low = df["low"].astype(float)
+        close = df["close"].astype(float)
+        prev_close = close.shift(1)
+        tr = pd.concat(
+            [
+                high - low,
+                (high - prev_close).abs(),
+                (low - prev_close).abs(),
+            ],
+            axis=1,
+        ).max(axis=1)
+        atr = tr.ewm(alpha=1.0 / period, adjust=False).mean()
+        return atr
+
     def calculate_volume_analysis(self, df: pd.DataFrame) -> Dict[str, Optional[float]]:
         """Return recent volume metrics and identify abnormal activity."""
         if df.empty:
-            return {"avg_volume": None, "last_volume": None, "volume_spike": False}
+            return {"avg_volume": None, "last_volume": None, "volume_spike": False, "volume_confirmation": 0.0}
         avg_volume = float(df["volume"].rolling(20).mean().iloc[-1])
         last_volume = float(df["volume"].iloc[-1])
         spike = last_volume > avg_volume * 1.5
         return {"avg_volume": avg_volume, "last_volume": last_volume, "volume_spike": spike}
+
+    def calculate_volume_confirmation(self, df: pd.DataFrame) -> Dict[str, Optional[float]]:
+        """Score whether recent volume confirms the prevailing price direction."""
+        if df.empty or len(df) < 3:
+            return {"confirmation": 0.0, "direction_agree": False, "volume_spike": False}
+
+        close = df["close"].astype(float)
+        volume = df["volume"].astype(float)
+        avg_volume = float(volume.tail(20).mean())
+        last_volume = float(volume.iloc[-1])
+        spike = last_volume > avg_volume * 1.5
+
+        recent_change = close.iloc[-1] - close.iloc[-3]
+        direction_agree = (recent_change > 0 and last_volume > volume.iloc[-2]) or (
+            recent_change < 0 and last_volume > volume.iloc[-2]
+        )
+
+        if spike and direction_agree:
+            confirmation = 1.0
+        elif spike or direction_agree:
+            confirmation = 0.6
+        else:
+            confirmation = 0.2
+        return {"confirmation": confirmation, "direction_agree": direction_agree, "volume_spike": spike}
 
     def calculate_fair_value_gap(self, df: pd.DataFrame) -> Optional[float]:
         """Approximate a fair value gap between the current and previous candle bodies."""

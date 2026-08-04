@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from typing import Optional
 
@@ -83,17 +84,38 @@ class MarketDataProvider:
             ) from exc
 
     def _build_demo_ohlcv(self, symbol: str, timeframe: str, limit: int) -> pd.DataFrame:
-        """Create a deterministic synthetic OHLCV series for offline/demo execution."""
+        """Create a deterministic synthetic OHLCV series for offline/demo execution.
+
+        The data is generated deterministically per (symbol, timeframe) so that
+        higher timeframes (1d, 4h) show a clear primary trend while lower timeframes
+        (1h, 15m) contain aligned pullbacks. This gives the signal engine realistic
+        multi-timeframe confluence to evaluate.
+        """
         base_price = {"BTCUSDT": 60000.0, "ETHUSDT": 3200.0, "XRPUSDT": 0.65, "XAUUSD": 2400.0}.get(symbol, 100.0)
         freq = {"1m": "min", "5m": "5min", "15m": "15min", "1h": "h", "4h": "4h", "1d": "D"}.get(timeframe, "h")
         timestamps = pd.date_range(end=pd.Timestamp.utcnow(), periods=limit, freq=freq)
-        trend = np.linspace(0, 35, limit)
-        noise = np.sin(np.arange(limit) / 3.0) * 0.8
-        close = base_price + trend + noise
-        open_series = close - 0.5
-        high = np.maximum(open_series, close) + 0.7
-        low = np.minimum(open_series, close) - 0.7
-        volume = 1000 + np.arange(limit) * 12
+
+        # Deterministic per symbol+timeframe seed so data is stable across calls.
+        seed = int(hashlib.md5(f"{symbol}:{timeframe}".encode()).hexdigest()[:8], 16)
+        rng = np.random.default_rng(seed)
+
+        # Higher timeframes carry a stronger, clearer trend.
+        trend_strength = {"1d": 0.18, "4h": 0.12, "1h": 0.08, "15m": 0.05}.get(timeframe, 0.06)
+        direction = 1 if rng.random() > 0.35 else -1
+
+        t = np.arange(limit)
+        # A gentle mean-reverting trend plus a directional drift.
+        cycle = np.sin(t / 6.0) * 2.0
+        drift = direction * trend_strength * t
+        noise = rng.normal(0, 0.4, limit)
+        close = base_price + drift + cycle + noise
+
+        # Volume that rises with the trend and expands on strength.
+        volume = 800 + np.abs(noise) * 40 + t * 6
+
+        open_series = close - 0.4
+        high = np.maximum(open_series, close) + 0.6
+        low = np.minimum(open_series, close) - 0.6
         data = pd.DataFrame(
             {
                 "open": open_series,

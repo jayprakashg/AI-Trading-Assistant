@@ -61,7 +61,7 @@ class TradingConfig:
 
     project_root: Path = field(default_factory=lambda: Path(__file__).resolve().parents[1])
     symbols: List[str] = field(default_factory=lambda: ["BTCUSDT", "ETHUSDT", "XRPUSDT", "XAUUSD"])
-    timeframes: List[str] = field(default_factory=lambda: ["1h", "4h", "1d"])
+    timeframes: List[str] = field(default_factory=lambda: ["15m", "1h", "4h", "1d"])
     exchange: str = os.getenv("BINANCE_EXCHANGE", "binance").strip() or "binance"
     rate_limit: int = _get_int_env("BINANCE_RATE_LIMIT", 1000)
     log_level: str = os.getenv("LOG_LEVEL", "INFO").strip().upper() or "INFO"
@@ -72,7 +72,7 @@ class TradingConfig:
     use_demo_data: bool = _get_bool_env("USE_DEMO_DATA", True)
     risk_per_trade: float = _get_float_env("RISK_PER_TRADE", 0.01)
     max_position_size: float = 0.05
-    min_confidence: float = 0.6
+    min_confidence: float = 0.75
 
     def ensure_directories(self) -> None:
         """Create required directories if they do not exist."""

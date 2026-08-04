@@ -19,11 +19,15 @@ from data.trade_journal import TradeJournal
 from dashboard.performance_dashboard import PerformanceDashboard
 from strategy.paper_trading import PaperTrader
 from strategy.trading_strategy import TradingStrategy
+from telegram.telegram_client import TelegramAlertClient
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 FRONTEND_DIST = PROJECT_ROOT / "dashboard" / "frontend" / "dist"
 SPA_RESERVED_PREFIXES = ("api", "docs", "redoc", "openapi.json", "ws", "assets", "reports")
+
+# Top-down timeframe stack used for multi-timeframe trend context.
+MULTIFRAME_STACK = ["15m", "1h", "4h", "1d"]
 
 
 def _signal_to_dict(signal: Any) -> dict[str, Any] | None:
@@ -54,6 +58,7 @@ class TradingAssistantService:
         self.trader = PaperTrader(journal=self.journal)
         self.dashboard = PerformanceDashboard(self.journal)
         self.report_path = self.config.project_root / "reports" / "performance_dashboard.html"
+        self.telegram = TelegramAlertClient(bot_token=self.config.telegram_token, chat_id=self.config.telegram_chat_id)
         self.runtime = {
             "symbol": self.config.symbols[0],
             "timeframe": self.config.timeframes[0],
@@ -114,9 +119,30 @@ class TradingAssistantService:
             "candles": records,
         }
 
+    def _build_multiframe_context(self, symbol: str, timeframe: str, limit: int) -> dict[str, pd.DataFrame]:
+        """Fetch the top-down timeframe stack (15m/1h/4h/1d) for trend context."""
+        data_by_tf: dict[str, pd.DataFrame] = {}
+        for tf in MULTIFRAME_STACK:
+            if tf == timeframe:
+                continue
+            data_by_tf[tf] = self.data_provider.fetch_ohlcv(symbol=symbol, timeframe=tf, limit=limit)
+        return data_by_tf
+
+    def _notify_telegram(self, signal: Any) -> None:
+        """Send a structured Telegram alert when a new high-confidence signal fires."""
+        if signal is None or not self.config.telegram_enabled:
+            return
+        try:
+            self.telegram.send_signal_alert(signal)
+        except Exception:
+            # Telegram failures must never break the API response.
+            pass
+
     def make_signal(self, symbol: str, timeframe: str, limit: int = 200) -> dict[str, Any]:
         df = self.data_provider.fetch_ohlcv(symbol=symbol, timeframe=timeframe, limit=limit)
-        signal = self.strategy.generate_signal(df, symbol, timeframe)
+        data_by_tf = self._build_multiframe_context(symbol, timeframe, limit)
+        signal = self.strategy.generate_signal_with_multiframe(df, symbol, timeframe, data_by_tf=data_by_tf)
+        self._notify_telegram(signal)
         if signal is None:
             return {
                 "signal": None,
@@ -141,7 +167,9 @@ class TradingAssistantService:
         candle: dict[str, float],
         timestamp: float,
     ) -> dict[str, Any]:
-        signal = self.strategy.generate_signal(current_data, symbol, timeframe)
+        data_by_tf = self._build_multiframe_context(symbol, timeframe, 200)
+        signal = self.strategy.generate_signal_with_multiframe(current_data, symbol, timeframe, data_by_tf=data_by_tf)
+        self._notify_telegram(signal)
         return {
             "symbol": symbol,
             "timeframe": timeframe,
@@ -354,3 +382,4 @@ def serve_spa(full_path: str) -> FileResponse:
     if index_file.exists():
         return FileResponse(index_file)
     raise HTTPException(status_code=404, detail="Dashboard build not found")
+
