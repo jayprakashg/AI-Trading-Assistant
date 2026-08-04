@@ -75,6 +75,7 @@ class TradingAssistantService:
             "symbol": self.runtime["symbol"],
             "timeframe": self.runtime["timeframe"],
             "use_demo_data": self.runtime["use_demo_data"],
+            "data_source": self.data_provider.data_source,
             "telegram_enabled": self.config.telegram_enabled,
             "telegram_configured": bool(self.config.telegram_token and self.config.telegram_chat_id),
             "risk_per_trade": self.config.risk_per_trade,
@@ -91,6 +92,7 @@ class TradingAssistantService:
         if payload.use_demo_data is not None:
             self.runtime["use_demo_data"] = payload.use_demo_data
             self.data_provider.use_demo_data = payload.use_demo_data
+            self.config.use_demo_data = payload.use_demo_data
         if payload.telegram_enabled is not None:
             self.config.telegram_enabled = payload.telegram_enabled
         if payload.risk_per_trade is not None:
@@ -226,7 +228,10 @@ async def read_market_data(
     timeframe: str = Query(..., min_length=1),
     limit: int = Query(120, ge=10, le=500),
 ) -> list[dict[str, Any]]:
-    return await asyncio.to_thread(get_assistant().market_data, symbol, timeframe, limit)
+    try:
+        return await asyncio.to_thread(get_assistant().market_data, symbol, timeframe, limit)
+    except (TimeoutError, ConnectionError, RuntimeError) as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
 
 
 @app.get("/api/market-prices")
@@ -235,7 +240,10 @@ async def read_market_prices(
     timeframe: str = Query(..., min_length=1),
     limit: int = Query(120, ge=10, le=500),
 ) -> dict[str, Any]:
-    return await asyncio.to_thread(get_assistant().market_prices, symbol, timeframe, limit)
+    try:
+        return await asyncio.to_thread(get_assistant().market_prices, symbol, timeframe, limit)
+    except (TimeoutError, ConnectionError, RuntimeError) as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
 
 
 @app.get("/api/signal")

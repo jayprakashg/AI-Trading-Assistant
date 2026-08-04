@@ -19,19 +19,30 @@ _executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="market-data")
 
 
 class MarketDataProvider:
-    """Fetches OHLCV data from an exchange in a non-repainting manner."""
+    """Fetches OHLCV data from an exchange in a non-repainting manner.
+
+    By default the provider connects to the real exchange (LIVE mode). Demo
+    data is only used when ``use_demo_data=True`` is explicitly enabled. When
+    in LIVE mode and the exchange is unreachable, an error is raised rather
+    than silently falling back to synthetic candles.
+    """
 
     def __init__(
         self,
         exchange_name: str = "binance",
         timeout: int = NETWORK_TIMEOUT_MS,
-        use_demo_data: bool = True,
+        use_demo_data: bool = False,
     ) -> None:
         """Create a provider without opening network connections at import time."""
         self._exchange_name = exchange_name
         self._timeout = timeout
         self._exchange: ccxt.Exchange | None = None
         self.use_demo_data = use_demo_data
+
+    @property
+    def data_source(self) -> str:
+        """Return the active data source: 'LIVE' or 'DEMO'."""
+        return "DEMO" if self.use_demo_data else "LIVE"
 
     @property
     def exchange(self) -> ccxt.Exchange:
@@ -48,24 +59,23 @@ class MarketDataProvider:
         return self._exchange
 
     def fetch_ohlcv(self, symbol: str, timeframe: str = "1h", limit: int = 200) -> pd.DataFrame:
-        """Fetch historical OHLCV data and return a pandas DataFrame."""
+        """Fetch historical OHLCV data and return a pandas DataFrame.
+
+        In LIVE mode (``use_demo_data=False``) real exchange data is fetched.
+        If the exchange is unreachable, an exception is raised so the caller can
+        surface a clear error instead of silently returning synthetic data.
+        """
         if self.use_demo_data:
             return self._build_demo_ohlcv(symbol=symbol, timeframe=timeframe, limit=limit)
 
-        try:
-            raw = self._fetch_ohlcv_with_timeout(symbol=symbol, timeframe=timeframe, limit=limit)
-            df = pd.DataFrame(raw, columns=["timestamp", "open", "high", "low", "close", "volume"])
-            df["timestamp"] = pd.to_datetime(df["timestamp"], unit="ms")
-            df = df.set_index("timestamp")
-            df = df.astype(float)
-            if not df.empty:
-                return df
-        except Exception:
-            # Network timeout or exchange failure: fall back to deterministic
-            # demo data so the API responds quickly instead of hanging/erroring.
-            pass
-
-        return self._build_demo_ohlcv(symbol=symbol, timeframe=timeframe, limit=limit)
+        raw = self._fetch_ohlcv_with_timeout(symbol=symbol, timeframe=timeframe, limit=limit)
+        df = pd.DataFrame(raw, columns=["timestamp", "open", "high", "low", "close", "volume"])
+        df["timestamp"] = pd.to_datetime(df["timestamp"], unit="ms")
+        df = df.set_index("timestamp")
+        df = df.astype(float)
+        if df.empty:
+            raise RuntimeError(f"No market data returned for {symbol} on {timeframe}.")
+        return df
 
     def _fetch_ohlcv_with_timeout(self, symbol: str, timeframe: str, limit: int) -> list:
         """Run the ccxt request in a worker thread with a hard timeout."""

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import importlib
+import os
 import time
 
 import pytest
@@ -10,7 +12,14 @@ from fastapi.testclient import TestClient
 
 @pytest.fixture()
 def client() -> TestClient:
+    # Force demo data so API tests are deterministic, fast, and never hit the
+    # live exchange. The app itself can still be configured for LIVE mode.
+    os.environ["USE_DEMO_DATA"] = "true"
+    import config.settings as settings_mod
+    importlib.reload(settings_mod)
+
     import webapp
+    importlib.reload(webapp)
 
     webapp._assistant = None
     with TestClient(webapp.app) as test_client:

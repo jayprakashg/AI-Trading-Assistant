@@ -23,3 +23,8 @@
 - [x] 9. Add/update tests for new features
 - [x] 10. Run full test suite, fix failures
 - [x] 11. Commit: "Phase 6 - AI Trading Engine Upgrade"
+
+## Notes
+- All 24 tests pass.
+- The engine now supports LIVE data by default (configurable via `USE_DEMO_DATA`).
+- API performance tests force demo mode to stay deterministic and fast.

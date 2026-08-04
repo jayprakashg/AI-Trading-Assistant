@@ -76,7 +76,7 @@ class TradingAssistant:
 
         if mode in {"paper", "live"}:
             stream = BinanceWebSocketStream(symbol=symbol, timeframe=timeframe, callback=on_kline)
-            stream.stream_for(duration_seconds=duration_seconds, use_demo_fallback=True)
+            stream.stream_for(duration_seconds=duration_seconds, use_demo_fallback=self.config.use_demo_data)
         else:
             frame = pd.DataFrame(self._history)
             signal = self.strategy.generate_signal(frame, symbol, timeframe)

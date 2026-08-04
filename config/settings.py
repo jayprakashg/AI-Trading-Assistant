@@ -69,10 +69,15 @@ class TradingConfig:
     telegram_enabled: bool = _get_bool_env("TELEGRAM_ENABLED", False)
     telegram_chat_id: str | None = _sanitize_optional_text(os.getenv("TELEGRAM_CHAT_ID"), r"[-0-9]+")
     telegram_token: str | None = _sanitize_optional_text(os.getenv("TELEGRAM_TOKEN"), r"[A-Za-z0-9:_-]+")
-    use_demo_data: bool = _get_bool_env("USE_DEMO_DATA", True)
+    use_demo_data: bool = _get_bool_env("USE_DEMO_DATA", False)
     risk_per_trade: float = _get_float_env("RISK_PER_TRADE", 0.01)
     max_position_size: float = 0.05
     min_confidence: float = 0.75
+
+    @property
+    def data_source(self) -> str:
+        """Return the active data source: 'LIVE' when using real exchange data, else 'DEMO'."""
+        return "DEMO" if self.use_demo_data else "LIVE"
 
     def ensure_directories(self) -> None:
         """Create required directories if they do not exist."""
