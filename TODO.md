@@ -1,30 +1,54 @@
-# Phase 6 - AI Trading Engine Upgrade
+# AI Trading Assistant — Frontend Redesign (Phase 7)
 
-## Goals
-- Add EMA, RSI, ATR, Volume confirmation.
-- Add BOS, CHOCH, FVG, Order Blocks, Liquidity Sweep.
-- Add Multi-Timeframe Analysis (15m, 1h, 4h, 1D/Daily).
-- Use Daily timeframe as the primary trend filter.
-- Generate only high-confidence signals (>=75%).
-- Add Entry, Stop Loss, Take Profit, Risk/Reward, Confidence, and Signal Reason.
-- Improve Risk Management and Telegram alerts.
-- Keep the current UI, API, and WebSocket compatible.
-- Run all tests, fix failures, then commit.
+## Setup & Dependencies
+- [x] Analyze existing frontend & backend APIs
+- [x] Install dependencies (react-router-dom, axios, recharts, framer-motion, react-icons, tailwindcss)
+- [x] Configure Tailwind + PostCSS
+- [x] Update index.html (title, fonts, favicon)
 
-## Steps
-- [x] 1. Add ATR + volume confirmation to `indicators/technical_indicators.py`
-- [x] 2. Add `signal_reason` field to `signals/signal_models.py`
-- [x] 3. Add Daily-primary multi-timeframe weighting to `indicators/multi_timeframe.py`
-- [x] 4. Add ATR-based risk management to `strategy/risk_manager.py`
-- [x] 5. Rewrite `signals/signal_engine.py` with confluence scoring + >=75% confidence threshold
-- [x] 6. Update `config/settings.py` timeframes + min_confidence default
-- [x] 7. Improve Telegram structured alerts in `telegram/telegram_client.py`
-- [x] 8. Update `webapp.py` to pass multi-TF context (15m/1h/4h/1d)
-- [x] 9. Add/update tests for new features
-- [x] 10. Run full test suite, fix failures
-- [x] 11. Commit: "Phase 6 - AI Trading Engine Upgrade"
+## Core Architecture
+- [x] Create folder structure (components/, pages/, hooks/, services/, utils/, layout/)
+- [x] services/api.js — Axios API client
+- [x] services/websocket.js — WebSocket client with reconnect
+- [x] utils/formatters.js — number/currency/date formatting + market metadata
+- [x] hooks/useApi, useWebSocket, useSettings, useToast, useTrades
 
-## Notes
-- All 24 tests pass.
-- The engine now supports LIVE data by default (configurable via `USE_DEMO_DATA`).
-- API performance tests force demo mode to stay deterministic and fast.
+## Theme & Design System
+- [x] index.css — Tailwind + dark theme tokens + global styles
+- [x] Tailwind config with brand colors
+
+## Layout
+- [x] components/layout/Sidebar.jsx (collapsible)
+- [x] components/layout/Topbar.jsx (pair, timeframe, status, theme, profile)
+- [x] components/layout/AppLayout.jsx
+
+## UI Components
+- [x] components/ui/* (Card, CardHeader, Badge, Skeleton, ThemeContext, ToastProvider, StatusPill, Loader, EmptyState, PageHeader)
+
+## Dashboard Components
+- [x] components/dashboard/MarketCard.jsx
+- [x] components/dashboard/SignalCard.jsx
+- [x] components/dashboard/ChartPanel.jsx (TradingView)
+- [x] components/dashboard/AIExplanationCard.jsx
+- [x] components/dashboard/StatCard.jsx
+
+## Trade Components
+- [x] components/trade/TradeTable.jsx (search/pagination/sort)
+
+## Pages
+- [x] pages/Dashboard.jsx
+- [x] pages/Markets.jsx
+- [x] pages/Signals.jsx
+- [x] pages/PaperTrading.jsx
+- [x] pages/TradeJournal.jsx
+- [x] pages/Analytics.jsx (Recharts)
+- [x] pages/Settings.jsx
+
+## App Wiring
+- [x] App.jsx (router + providers + layout)
+- [x] main.jsx
+
+## Build & Verify
+- [x] npm install
+- [x] npm run build (zero errors — 1120 modules transformed)
+- [x] Final audit & optimization
