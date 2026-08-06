@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import random
+import traceback
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +15,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from ai.explainer import AIExplanationEngine
+from chart_analysis.analyzer import ChartAnalyzer
+from chart_analysis.explain import ChartExplainer
 from config.settings import TradingConfig
 from data.market_data import MarketDataProvider
 from data.trade_journal import TradeJournal
@@ -53,6 +57,8 @@ class TradingAssistantService:
         self.data_provider = MarketDataProvider(exchange_name=self.config.exchange, use_demo_data=self.config.use_demo_data)
         self.strategy = TradingStrategy()
         self.explainer = AIExplanationEngine()
+        self.chart_analyzer = ChartAnalyzer()
+        self.chart_explainer = ChartExplainer()
         self.journal = TradeJournal()
         self.journal.initialize()
         self.trader = PaperTrader(journal=self.journal)
@@ -155,6 +161,50 @@ class TradingAssistantService:
             "explanation": self.explainer.explain(signal),
         }
 
+    def chart_analyze(self, symbol: str, timeframe: str, limit: int = 300) -> dict[str, Any]:
+        """Run the smart chart analysis and return normalized drawings + explanations."""
+        logger.info("[chart-analyze] start symbol=%s timeframe=%s limit=%d", symbol, timeframe, limit)
+        try:
+            logger.info("[chart-analyze] stage=1 fetch_ohlcv")
+            df = self.data_provider.fetch_ohlcv(symbol=symbol, timeframe=timeframe, limit=limit)
+            logger.info("[chart-analyze] stage=1 done rows=%d", 0 if df is None else len(df))
+
+            logger.info("[chart-analyze] stage=2 chart_analyzer.analyze")
+            analysis = self.chart_analyzer.analyze(df, symbol, timeframe)
+            logger.info(
+                "[chart-analyze] stage=2 done trend=%s confidence=%s drawings=%d",
+                analysis.trend,
+                analysis.confidence,
+                len(analysis.drawings),
+            )
+
+            logger.info("[chart-analyze] stage=3 chart_explainer.explain_all")
+            explanations = self.chart_explainer.explain_all(analysis)
+            logger.info("[chart-analyze] stage=3 done explanations=%d", len(explanations))
+
+            logger.info("[chart-analyze] stage=4 drawing serialization (%d)", len(analysis.drawings))
+            drawings = []
+            for i, drawing in enumerate(analysis.drawings):
+                logger.info("[chart-analyze]   serializing drawing index=%d kind=%s", i, drawing.kind)
+                drawings.append({**drawing.to_dict(), "explanation": explanations.get(str(i), "")})
+            summary = self.chart_explainer.summarize(analysis)
+            logger.info("[chart-analyze] stage=4 done summary=%s", summary)
+
+            payload = {
+                "symbol": analysis.symbol,
+                "timeframe": analysis.timeframe,
+                "trend": analysis.trend,
+                "confidence": analysis.confidence,
+                "setup": analysis.setup.to_dict() if analysis.setup else None,
+                "summary": summary,
+                "drawings": drawings,
+            }
+            logger.info("[chart-analyze] complete drawings=%d", len(drawings))
+            return payload
+        except Exception:
+            logger.error("[chart-analyze] FAILED traceback:\n%s", traceback.format_exc())
+            raise
+
     def get_trades(self, limit: int = 100) -> list[dict[str, Any]]:
         return self.journal.get_trades(limit=limit)
 
@@ -185,6 +235,9 @@ class TradingAssistantService:
 
 
 _assistant: TradingAssistantService | None = None
+
+
+logger = logging.getLogger("webapp.chart_analyze")
 
 
 def get_assistant() -> TradingAssistantService:
@@ -238,12 +291,18 @@ async def read_market_data(
 async def read_market_prices(
     symbol: str = Query(..., min_length=1),
     timeframe: str = Query(..., min_length=1),
-    limit: int = Query(120, ge=10, le=500),
+    limit: int = Query(120, ge=2, le=500),
 ) -> dict[str, Any]:
     try:
         return await asyncio.to_thread(get_assistant().market_prices, symbol, timeframe, limit)
     except (TimeoutError, ConnectionError, RuntimeError) as exc:
+        logger.error("[market-prices] transient failure symbol=%s timeframe=%s limit=%d traceback:\n%s",
+                     symbol, timeframe, limit, traceback.format_exc())
         raise HTTPException(status_code=503, detail=str(exc))
+    except Exception as exc:  # pragma: no cover - defensive guard
+        logger.error("[market-prices] unhandled exception symbol=%s timeframe=%s limit=%d: %s\ntraceback:\n%s",
+                     symbol, timeframe, limit, exc, traceback.format_exc())
+        raise HTTPException(status_code=500, detail=f"{type(exc).__name__}: {exc}")
 
 
 @app.get("/api/signal")
@@ -260,6 +319,21 @@ async def read_explanation(
     timeframe: str = Query(..., min_length=1),
 ) -> dict[str, Any]:
     return await asyncio.to_thread(get_assistant().make_signal, symbol, timeframe)
+
+
+@app.get("/api/chart-analysis")
+async def read_chart_analysis(
+    symbol: str = Query(..., min_length=1),
+    timeframe: str = Query(..., min_length=1),
+    limit: int = Query(300, ge=50, le=1000),
+) -> dict[str, Any]:
+    try:
+        return await asyncio.to_thread(get_assistant().chart_analyze, symbol, timeframe, limit)
+    except (TimeoutError, ConnectionError, RuntimeError) as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    except Exception as exc:  # pragma: no cover - defensive guard
+        logger.error("[chart-analysis] unhandled exception: %s\ntraceback:\n%s", exc, traceback.format_exc())
+        raise HTTPException(status_code=500, detail=f"{type(exc).__name__}: {exc}")
 
 
 @app.get("/api/trades")
@@ -390,4 +464,3 @@ def serve_spa(full_path: str) -> FileResponse:
     if index_file.exists():
         return FileResponse(index_file)
     raise HTTPException(status_code=404, detail="Dashboard build not found")
-

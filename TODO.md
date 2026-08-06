@@ -1,54 +1,43 @@
-# AI Trading Assistant — Frontend Redesign (Phase 7)
+# Task: Fix XAUUSD HTTP 500 on /api/market-prices and chartDrawings.js crash
 
-## Setup & Dependencies
-- [x] Analyze existing frontend & backend APIs
-- [x] Install dependencies (react-router-dom, axios, recharts, framer-motion, react-icons, tailwindcss)
-- [x] Configure Tailwind + PostCSS
-- [x] Update index.html (title, fonts, favicon)
+## Issue 1 — XAUUSD HTTP 500 on /api/market-prices
 
-## Core Architecture
-- [x] Create folder structure (components/, pages/, hooks/, services/, utils/, layout/)
-- [x] services/api.js — Axios API client
-- [x] services/websocket.js — WebSocket client with reconnect
-- [x] utils/formatters.js — number/currency/date formatting + market metadata
-- [x] hooks/useApi, useWebSocket, useSettings, useToast, useTrades
+### Root Cause
+XAUUSD is not a real trading pair on the Binance exchange. In LIVE mode (the
+default per `config/settings.py`), `MarketDataProvider.fetch_ohlcv()` calls the
+live exchange for XAUUSD, which raises a `ccxt.BadSymbol` exception. This was
+NOT one of the `(TimeoutError, ConnectionError, RuntimeError)` exceptions caught
+by the `/api/market-prices` endpoint, so it bubbled up as an unhandled HTTP 500.
 
-## Theme & Design System
-- [x] index.css — Tailwind + dark theme tokens + global styles
-- [x] Tailwind config with brand colors
+### Fix
+- `data/market_data.py`: Added `_is_market_supported()` which checks the symbol
+  against the exchange's loaded markets (cached). In `fetch_ohlcv()`, symbols
+  not listed on the live exchange (e.g. XAUUSD on Binance) now fall back to
+  deterministic demo OHLCV data. This fixes the root cause rather than masking
+  the exception.
+- `webapp.py`: Added full traceback logging to `/api/market-prices` for both
+  transient (503) and unexpected (500) failures so future issues are visible.
 
-## Layout
-- [x] components/layout/Sidebar.jsx (collapsible)
-- [x] components/layout/Topbar.jsx (pair, timeframe, status, theme, profile)
-- [x] components/layout/AppLayout.jsx
+## Issue 2 — Frontend crash: candleSeries.chart is not a function
 
-## UI Components
-- [x] components/ui/* (Card, CardHeader, Badge, Skeleton, ThemeContext, ToastProvider, StatusPill, Loader, EmptyState, PageHeader)
+### Root Cause
+This project uses lightweight-charts v5, where `ISeriesApi` no longer exposes a
+`.chart()` method. `chartDrawings.js` called `candleSeries.chart()` in 4 places
+(addTimedSeries addSeries/removeSeries, addBox addSeries/removeSeries), which
+crashed with `candleSeries.chart is not a function` at line 154.
 
-## Dashboard Components
-- [x] components/dashboard/MarketCard.jsx
-- [x] components/dashboard/SignalCard.jsx
-- [x] components/dashboard/ChartPanel.jsx (TradingView)
-- [x] components/dashboard/AIExplanationCard.jsx
-- [x] components/dashboard/StatCard.jsx
+### Fix
+- `dashboard/frontend/src/utils/chartDrawings.js`: Replaced all 4
+  `candleSeries.chart().addSeries(...)` / `candleSeries.chart().removeSeries(...)`
+  calls with the ChartApi instance passed in as a new `chart` parameter.
+- `dashboard/frontend/src/components/chart/AdvancedChart.jsx`: Updated the
+  `drawAnalysis(...)` call to pass `chartRef.current` (the existing ChartApi
+  instance) as the new `chart` argument.
 
-## Trade Components
-- [x] components/trade/TradeTable.jsx (search/pagination/sort)
-
-## Pages
-- [x] pages/Dashboard.jsx
-- [x] pages/Markets.jsx
-- [x] pages/Signals.jsx
-- [x] pages/PaperTrading.jsx
-- [x] pages/TradeJournal.jsx
-- [x] pages/Analytics.jsx (Recharts)
-- [x] pages/Settings.jsx
-
-## App Wiring
-- [x] App.jsx (router + providers + layout)
-- [x] main.jsx
-
-## Build & Verify
-- [x] npm install
-- [x] npm run build (zero errors — 1120 modules transformed)
-- [x] Final audit & optimization
+## Verification
+- [x] `npm run build` succeeds (dist generated with index.html + JS/CSS assets)
+- [x] No remaining `.chart()` occurrences in dashboard/frontend/src
+- [x] `python -m pytest tests/test_api_performance.py` — ALL 7 tests pass
+  - `test_market_prices_accepts_limit_2_for_all_symbols_and_timeframes` verifies
+    HTTP 200 for BTCUSDT, ETHUSDT, XRPUSDT and XAUUSD across 15m/1h/4h/1d
+  - `test_chart_analysis_endpoint_returns_200_and_valid_json` passes

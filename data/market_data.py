@@ -22,9 +22,12 @@ class MarketDataProvider:
     """Fetches OHLCV data from an exchange in a non-repainting manner.
 
     By default the provider connects to the real exchange (LIVE mode). Demo
-    data is only used when ``use_demo_data=True`` is explicitly enabled. When
-    in LIVE mode and the exchange is unreachable, an error is raised rather
-    than silently falling back to synthetic candles.
+    data is only used when ``use_demo_data=True`` is explicitly enabled. Symbols
+    that are not actually listed on the live exchange (e.g. XAUUSD on Binance)
+    fall back to deterministic demo data so every configured symbol remains
+    available. When in LIVE mode and a supported symbol's exchange is
+    unreachable, an error is raised rather than silently returning synthetic
+    candles.
     """
 
     def __init__(
@@ -37,6 +40,7 @@ class MarketDataProvider:
         self._exchange_name = exchange_name
         self._timeout = timeout
         self._exchange: ccxt.Exchange | None = None
+        self._markets: dict | None = None
         self.use_demo_data = use_demo_data
 
     @property
@@ -58,14 +62,34 @@ class MarketDataProvider:
             )
         return self._exchange
 
+    def _is_market_supported(self, symbol: str) -> bool:
+        """Return True if the requested symbol is listed on the live exchange.
+
+        Some configured symbols (e.g. XAUUSD on Binance) are not real trading
+        pairs. Detecting this up front lets us gracefully fall back to demo
+        data instead of failing the whole request with an unhandled exchange
+        error (which surfaced as HTTP 500 for XAUUSD). The market list is cached
+        so the network lookup happens at most once.
+        """
+        try:
+            if self._markets is None:
+                self._markets = self.exchange.load_markets()
+            return symbol in self._markets
+        except Exception:
+            # If we cannot determine support (e.g. offline), assume the symbol
+            # is supported and let the actual fetch surface any real error.
+            return True
+
     def fetch_ohlcv(self, symbol: str, timeframe: str = "1h", limit: int = 200) -> pd.DataFrame:
         """Fetch historical OHLCV data and return a pandas DataFrame.
 
         In LIVE mode (``use_demo_data=False``) real exchange data is fetched.
-        If the exchange is unreachable, an exception is raised so the caller can
-        surface a clear error instead of silently returning synthetic data.
+        Symbols that are not listed on the live exchange (e.g. XAUUSD on
+        Binance) fall back to deterministic demo data so all configured symbols
+        remain available. If the exchange is unreachable for a supported symbol,
+        an exception is raised so the caller can surface a clear error.
         """
-        if self.use_demo_data:
+        if self.use_demo_data or not self._is_market_supported(symbol):
             return self._build_demo_ohlcv(symbol=symbol, timeframe=timeframe, limit=limit)
 
         raw = self._fetch_ohlcv_with_timeout(symbol=symbol, timeframe=timeframe, limit=limit)

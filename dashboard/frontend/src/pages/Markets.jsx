@@ -5,7 +5,7 @@ import { useApi } from '../hooks/useApi';
 import { fetchMarketData, fetchMarketPrices } from '../services/api';
 import PageHeader from '../components/ui/PageHeader';
 import MarketCard from '../components/dashboard/MarketCard';
-import ChartPanel from '../components/dashboard/ChartPanel';
+import ChartWithAnalysis from '../components/chart/ChartWithAnalysis';
 import { CardHeader } from '../components/ui/Card';
 import { formatCurrency, formatNumber } from '../utils/formatters';
 import { getMarketMeta } from '../utils/marketMeta';
@@ -106,10 +106,14 @@ export default function Markets() {
         ))}
       </div>
 
-      {/* Chart + stats */}
+      {/* Chart (includes Analysis panel on the right) + stats */}
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
         <div className="xl:col-span-2">
-          <ChartPanel symbol={selectedForChart} timeframe={selectedTimeframe} height={460} />
+          <ChartWithAnalysis
+            symbol={selectedForChart}
+            timeframe={selectedTimeframe}
+            height={460}
+          />
         </div>
 
         <div className="space-y-4">

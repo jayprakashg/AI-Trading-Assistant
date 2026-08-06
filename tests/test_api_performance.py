@@ -73,6 +73,29 @@ def test_market_prices_endpoint_returns_json_quickly(client: TestClient) -> None
     assert elapsed < 2.0
 
 
+def test_market_prices_accepts_limit_2_for_all_symbols_and_timeframes(client: TestClient) -> None:
+    """The frontend requests limit=2 for the market overview cards. This must not
+    trigger an HTTP 422 validation error for any supported symbol/timeframe."""
+    symbols = ["BTCUSDT", "ETHUSDT", "XRPUSDT", "XAUUSD"]
+    timeframes = ["15m", "1h", "4h", "1d"]
+
+    for symbol in symbols:
+        for timeframe in timeframes:
+            response = client.get(
+                "/api/market-prices",
+                params={"symbol": symbol, "timeframe": timeframe, "limit": 2},
+            )
+            assert response.status_code == 200, (
+                f"Expected 200 for {symbol}/{timeframe} (limit=2), got {response.status_code}: {response.text}"
+            )
+            payload = response.json()
+            assert payload["symbol"] == symbol
+            assert payload["timeframe"] == timeframe
+            assert "price" in payload
+            assert "candles" in payload
+            assert isinstance(payload["candles"], list)
+
+
 def test_demo_mode_skips_live_exchange_fetch(monkeypatch: pytest.MonkeyPatch) -> None:
     from data.market_data import MarketDataProvider
 
@@ -86,3 +109,19 @@ def test_demo_mode_skips_live_exchange_fetch(monkeypatch: pytest.MonkeyPatch) ->
 
     assert not frame.empty
     assert len(frame) == 50
+
+
+def test_chart_analysis_endpoint_returns_200_and_valid_json(client: TestClient) -> None:
+    response = client.get("/api/chart-analysis", params={"symbol": "BTCUSDT", "timeframe": "1h", "limit": 300})
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert "symbol" in payload
+    assert "timeframe" in payload
+    assert "trend" in payload
+    assert "confidence" in payload
+    assert "summary" in payload
+    assert "drawings" in payload
+    assert isinstance(payload["drawings"], list)
+    assert payload["symbol"] == "BTCUSDT"
+    assert payload["timeframe"] == "1h"
