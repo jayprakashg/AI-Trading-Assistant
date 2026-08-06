@@ -83,7 +83,10 @@ const AdvancedChart = forwardRef(function AdvancedChart(
     const candleSeries = chart.addSeries(CandlestickSeries, {
       upColor: '#22C55E',
       downColor: '#EF4444',
-      borderVisible: false,
+      borderVisible: true,
+      borderUpColor: '#22C55E',
+      borderDownColor: '#EF4444',
+      wickVisible: true,
       wickUpColor: '#22C55E',
       wickDownColor: '#EF4444',
     });

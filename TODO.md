@@ -34,8 +34,22 @@ crashed with `candleSeries.chart is not a function` at line 154.
   `drawAnalysis(...)` call to pass `chartRef.current` (the existing ChartApi
   instance) as the new `chart` argument.
 
+## Candlestick colors (Markets page chart)
+
+### Root Cause
+The Markets page chart (via `ChartWithAnalysis` → `AdvancedChart`, which uses
+lightweight-charts) rendered all candles green.
+
+### Fix
+- `dashboard/frontend/src/components/chart/AdvancedChart.jsx`: Updated the
+  `CandlestickSeries` config to match TradingView conventions:
+  - Bullish (close > open): green body `#22C55E`, border `#22C55E`, wick `#22C55E`
+  - Bearish (close < open): red body `#EF4444`, border `#EF4444`, wick `#EF4444`
+  - Enabled `borderVisible: true` and `wickVisible: true`
+- No other chart functionality or API behavior changed.
+
 ## Verification
-- [x] `npm run build` succeeds (dist generated with index.html + JS/CSS assets)
+- [x] `npm run build` succeeds (dist regenerated with new hashed JS `index-CgxGcvcL.js`)
 - [x] No remaining `.chart()` occurrences in dashboard/frontend/src
 - [x] `python -m pytest tests/test_api_performance.py` — ALL 7 tests pass
   - `test_market_prices_accepts_limit_2_for_all_symbols_and_timeframes` verifies
