@@ -3,6 +3,7 @@ import {
   HistogramSeries,
   LineSeries,
   LineStyle,
+  createSeriesMarkers,
 } from 'lightweight-charts';
 
 // v5 marker shapes are string literals.
@@ -126,6 +127,17 @@ export function drawAnalysis(candles, analysis, candleSeries, chart, volumeSerie
   // Track which (kind, price) combos have been drawn to reduce overlap.
   const drawnAt = new Set();
 
+  // Local markers array managed via the v5 createSeriesMarkers API.
+  let markers = [];
+
+  const commitMarkers = () => {
+    try {
+      createSeriesMarkers(candleSeries, markers);
+    } catch {
+      /* ignore marker update errors */
+    }
+  };
+
   const addPriceLine = (price, color, label, style) => {
     if (price === null || price === undefined || Number.isNaN(Number(price))) return;
     const key = `${label}|${Number(price).toFixed(4)}`;
@@ -149,10 +161,8 @@ export function drawAnalysis(candles, analysis, candleSeries, chart, volumeSerie
     if (price !== null && price !== undefined) {
       marker.price = Number(price);
     }
-    candleSeries.setMarkers([
-      ...(candleSeries.markers() || []),
-      marker,
-    ]);
+    markers = [...markers, marker];
+    commitMarkers();
   };
 
   const addTimedSeries = (points, color, width, lineStyle) => {

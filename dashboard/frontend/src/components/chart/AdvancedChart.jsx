@@ -5,6 +5,7 @@ import {
   HistogramSeries,
   ColorType,
   CrosshairMode,
+  createSeriesMarkers,
 } from 'lightweight-charts';
 import Skeleton from '../ui/Skeleton';
 import {
@@ -44,12 +45,12 @@ const AdvancedChart = forwardRef(function AdvancedChart(
         chartRef.current,
         volumeSeriesRef.current
       );
-      return cleanupsRef.current;
+return cleanupsRef.current;
     },
     clearAnalysis: () => {
       cleanupsRef.current = clearDrawings(cleanupsRef.current);
       if (candleSeriesRef.current) {
-        candleSeriesRef.current.setMarkers([]);
+        createSeriesMarkers(candleSeriesRef.current, []);
       }
     },
     getSeries: () => candleSeriesRef.current,
