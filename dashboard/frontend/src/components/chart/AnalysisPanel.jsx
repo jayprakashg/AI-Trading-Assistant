@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { FiTrendingUp, FiTrendingDown, FiMinus, FiCpu } from 'react-icons/fi';
 import Badge from '../ui/Badge';
 import EmptyState from '../ui/EmptyState';
+import AIDecisionCard from './AIDecisionCard';
 import { getDrawingTheme } from '../../utils/chartTheme';
 import { formatPrice } from '../../utils/formatters';
 
@@ -100,7 +101,7 @@ export default function AnalysisPanel({ analysis, loading = false }) {
           <FiCpu size={16} className="text-primary" />
           Smart Analysis
         </div>
-<div className="flex items-center gap-2">
+        <div className="flex items-center gap-2">
           {setup && (
             <Badge variant={String(setup.direction).toLowerCase() === 'long' ? 'buy' : 'sell'}>
               {String(setup.direction).toLowerCase() === 'long' ? 'BUY' : 'SELL'}
@@ -115,12 +116,14 @@ export default function AnalysisPanel({ analysis, loading = false }) {
         </div>
       </div>
 
+      <AIDecisionCard decision={analysis.decision} />
+
       {setup && (
         <div className="mx-5 mb-3 p-3 rounded-xl bg-surface2/50 border border-border/50">
           <p className="text-xs font-semibold uppercase tracking-wider text-muted mb-1.5">
             Trade Setup · {setup.direction}
           </p>
-<div className="grid grid-cols-2 gap-2 text-sm">
+          <div className="grid grid-cols-2 gap-2 text-sm">
             <div>
               <span className="text-muted text-xs">Entry </span>
               <span className="text-buy font-semibold">{formatPrice(setup.entry)}</span>
@@ -142,7 +145,7 @@ export default function AnalysisPanel({ analysis, loading = false }) {
           <div className="mt-1.5 text-xs text-muted">
             Invalidation <span className="text-sell font-semibold">{formatPrice(setup.stop_loss)}</span>
           </div>
-{setup.summary && (
+          {setup.summary && (
             <div className="mt-2 text-xs text-muted leading-relaxed">
               <span className="font-semibold uppercase tracking-wider text-muted">Trade Reason </span>
               {setup.summary}

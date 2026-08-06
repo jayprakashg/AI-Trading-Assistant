@@ -1,5 +1,16 @@
 # Implementation TODO
 
+## Phase 10 Verification & Decision Engine Fix
+
+- [ ] 1. Add `_get_field(drawing, key, default)` helper to `decision_engine.py` supporting both dict and `Drawing` dataclass inputs.
+- [ ] 2. Update `_structure_bias()`, `_zone_bias()`, `_fvg_bias()`, `_liquidity_bias()` to use the helper.
+- [ ] 3. Add unit tests covering both dict and `Drawing` dataclass inputs for identical behavior.
+- [ ] 4. Re-run full test suite (`pytest`).
+- [ ] 5. Re-run frontend build (`npm run build`).
+- [ ] 6. Verify BUY/SELL decisions are correctly generated when valid bullish/bearish drawings are present.
+
+---
+
 ## Analysis Button Visual Overlay
 
 - [x] 1. `chartDrawings.js`: Replace generic ENTRY square marker with directional BUY/SELL arrow marker (green BUY / red SELL) using the v5 `createSeriesMarkers` + local markers array.

@@ -185,6 +185,20 @@ class DecisionEngine:
     # ------------------------------------------------------------------ #
     # Bias helpers
     # ------------------------------------------------------------------ #
+    @staticmethod
+    def _get_field(drawing: Any, key: str, default: Any = None) -> Any:
+        """Read a field from a drawing.
+
+        Transparently supports both dict-based drawings and :class:`Drawing`
+        dataclass objects (where the fields live inside ``drawing.data``).
+        """
+        if isinstance(drawing, dict):
+            return drawing.get(key, default)
+        data = getattr(drawing, "data", {}) or {}
+        if isinstance(data, dict) and key in data:
+            return data[key]
+        return getattr(drawing, key, default)
+
     def _ratio_bias(self, bull: Sequence[str], bear: Sequence[str]) -> float:
         """Return a bias in [-1, 1] from the share of bullish vs bearish items."""
         total = len(bull) + len(bear)
@@ -197,10 +211,10 @@ class DecisionEngine:
         bull: List[str] = []
         bear: List[str] = []
         for d in drawings:
-            kind = d.get("kind", "") if isinstance(d, dict) else getattr(d, "kind", "")
+            kind = self._get_field(d, "kind", "")
             if kind not in {"bos", "choch"}:
                 continue
-            direction = d.get("direction", "neutral") if isinstance(d, dict) else ""
+            direction = self._get_field(d, "direction", "neutral")
             if direction == "bullish":
                 bull.append(kind)
             elif direction == "bearish":
@@ -211,14 +225,14 @@ class DecisionEngine:
         """Return a bias from support/resistance and demand/supply zones."""
         bull, bear = 0, 0
         for d in drawings:
-            kind = d.get("kind", "") if isinstance(d, dict) else getattr(d, "kind", "")
-            zone_type = d.get("type", "") if isinstance(d, dict) else ""
+            kind = self._get_field(d, "kind", "")
+            zone_type = self._get_field(d, "type", "")
             if kind == "zone" and zone_type in ("support", "demand"):
                 bull += 1
             elif kind == "zone" and zone_type in ("resistance", "supply"):
                 bear += 1
             elif kind == "order_block":
-                direction = d.get("direction", "bullish") if isinstance(d, dict) else "bullish"
+                direction = self._get_field(d, "direction", "bullish")
                 if direction == "bullish":
                     bull += 1
                 else:
@@ -229,10 +243,10 @@ class DecisionEngine:
         """Return a bias from bearish/bullish fair value gaps."""
         bull, bear = 0, 0
         for d in drawings:
-            kind = d.get("kind", "") if isinstance(d, dict) else getattr(d, "kind", "")
+            kind = self._get_field(d, "kind", "")
             if kind != "fvg":
                 continue
-            direction = d.get("direction", "bullish") if isinstance(d, dict) else "bullish"
+            direction = self._get_field(d, "direction", "bullish")
             if direction == "bullish":
                 bull += 1
             else:
@@ -248,10 +262,10 @@ class DecisionEngine:
         """
         bull, bear = 0, 0
         for d in drawings:
-            kind = d.get("kind", "") if isinstance(d, dict) else getattr(d, "kind", "")
+            kind = self._get_field(d, "kind", "")
             if kind != "liquidity_sweep":
                 continue
-            direction = d.get("direction", "bullish") if isinstance(d, dict) else "bullish"
+            direction = self._get_field(d, "direction", "bullish")
             if direction == "bearish":
                 bull += 1
             else:
