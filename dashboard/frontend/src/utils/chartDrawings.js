@@ -2,6 +2,7 @@ import {
   CandlestickSeries,
   HistogramSeries,
   LineSeries,
+  AreaSeries,
   LineStyle,
   createSeriesMarkers,
 } from 'lightweight-charts';
@@ -13,7 +14,7 @@ const MarkerShape = {
   Square: 'square',
   Circle: 'circle',
 };
-import { getDrawingTheme } from './chartTheme';
+import { getDrawingTheme, withAlpha } from './chartTheme';
 
 /**
  * Convert a candle record (with string timestamp) into a
@@ -127,7 +128,7 @@ export function drawAnalysis(candles, analysis, candleSeries, chart, volumeSerie
   // Track which (kind, price) combos have been drawn to reduce overlap.
   const drawnAt = new Set();
 
-  // Local markers array managed via the v5 createSeriesMarkers API.
+// Local markers array managed via the v5 createSeriesMarkers API.
   let markers = [];
 
   const commitMarkers = () => {
@@ -137,6 +138,13 @@ export function drawAnalysis(candles, analysis, candleSeries, chart, volumeSerie
       /* ignore marker update errors */
     }
   };
+
+  // Clear any previously rendered markers before drawing the new set.
+  try {
+    createSeriesMarkers(candleSeries, []);
+  } catch {
+    /* ignore reset errors */
+  }
 
   const addPriceLine = (price, color, label, style) => {
     if (price === null || price === undefined || Number.isNaN(Number(price))) return;
@@ -189,9 +197,13 @@ export function drawAnalysis(candles, analysis, candleSeries, chart, volumeSerie
     const t1 = indexTime.get(e);
     if (t0 === undefined || t1 === undefined) return;
     if (!chart) return;
-    const boxSeries = chart.addSeries(LineSeries, {
-      color: 'transparent',
+const fillColor = withAlpha(color, 0.18);
+    const boxSeries = chart.addSeries(AreaSeries, {
+      lineColor: color,
+      topColor: fillColor,
+      bottomColor: fillColor,
       lineWidth: 1,
+      lineStyle: LineStyle.Solid,
       priceLineVisible: false,
       lastValueVisible: false,
       crosshairMarkerVisible: false,
@@ -199,15 +211,25 @@ export function drawAnalysis(candles, analysis, candleSeries, chart, volumeSerie
     boxSeries.setData([
       { time: t0, value: top },
       { time: t1, value: top },
-      { time: t1, value: bottom },
-      { time: t0, value: bottom },
-      { time: t0, value: top },
     ]);
-    // Add a translucent fill via a second series band is not supported; use
-    // price lines at top/bottom to convey the zone boundaries instead.
+    // Use a second series to render the bottom boundary so the translucent
+    // fill sits between the top and bottom edges (TradingView-style zone).
+    const bottomSeries = chart.addSeries(LineSeries, {
+      color,
+      lineWidth: 1,
+      lineStyle: LineStyle.Solid,
+      priceLineVisible: false,
+      lastValueVisible: false,
+      crosshairMarkerVisible: false,
+    });
+    bottomSeries.setData([
+      { time: t0, value: bottom },
+      { time: t1, value: bottom },
+    ]);
     makePriceLine(candleSeries, top, color, title, LineStyle.Solid);
     makePriceLine(candleSeries, bottom, color, title, LineStyle.Solid);
     cleanups.push(() => chart.removeSeries(boxSeries));
+    cleanups.push(() => chart.removeSeries(bottomSeries));
   };
 
   // ---- Render each drawing kind ----
@@ -224,15 +246,12 @@ export function drawAnalysis(candles, analysis, candleSeries, chart, volumeSerie
         addPriceLine(data.price, color, label);
         break;
 
-      case 'zone': {
+case 'zone': {
         const zoneType = data.type;
-        if (zoneType === 'support' || zoneType === 'demand') {
-          addPriceLine(data.price, color, label, LineStyle.Dashed);
-        } else if (zoneType === 'resistance' || zoneType === 'supply') {
-          addPriceLine(data.price, color, label, LineStyle.Dashed);
-        } else {
-          addPriceLine(data.price, color, label, LineStyle.Dashed);
-        }
+        // Draw a filled, translucent zone box across the chart history.
+        addBox(0, maxIndex, data.price + (data.width || 0), data.price - (data.width || 0), color, label);
+        // Keep a dashed center line for the zone mid-price.
+        addPriceLine(data.price, color, label, LineStyle.Dashed);
         break;
       }
 
@@ -349,12 +368,21 @@ export function drawAnalysis(candles, analysis, candleSeries, chart, volumeSerie
       addPriceLine(tp, '#3B82F6', `TP${i + 1}`, LineStyle.Dashed);
     });
 
-    // Risk/reward visualization: price lines already show levels; add marker
-    // at latest candle for the entry.
+// Risk/reward visualization: price lines already show levels; add a
+    // directional BUY/SELL marker at the latest candle for the entry.
     const lastIndex = candles.length - 1;
     const lastTime = indexTime.get(lastIndex);
     if (setup.entry !== null && setup.entry !== undefined && lastTime !== undefined) {
-      addMarker(lastIndex, setup.entry, '#22C55E', MarkerShape.Square, 'ENTRY');
+      const isLong = String(setup.direction).toLowerCase() === 'long';
+      const signalColor = isLong ? '#22C55E' : '#EF4444';
+      const shape = isLong ? MarkerShape.ArrowUp : MarkerShape.ArrowDown;
+      addMarker(lastIndex, setup.entry, signalColor, shape, isLong ? 'BUY' : 'SELL');
+    }
+
+// Draw an entry/SL/TP zone box (filled) spanning the recent candles.
+    if (setup.entry !== null && setup.entry !== undefined && setup.stop_loss !== null && setup.stop_loss !== undefined) {
+      const zoneStart = Math.max(0, lastIndex - 8);
+      addBox(zoneStart, lastIndex, setup.entry, setup.stop_loss, '#22C55E', 'ENTRY ZONE');
     }
   }
 

@@ -16,6 +16,7 @@ from pydantic import BaseModel
 
 from ai.explainer import AIExplanationEngine
 from chart_analysis.analyzer import ChartAnalyzer
+from chart_analysis.decision_engine import DecisionEngine
 from chart_analysis.explain import ChartExplainer
 from config.settings import TradingConfig
 from data.market_data import MarketDataProvider
@@ -59,6 +60,7 @@ class TradingAssistantService:
         self.explainer = AIExplanationEngine()
         self.chart_analyzer = ChartAnalyzer()
         self.chart_explainer = ChartExplainer()
+        self.decision_engine = DecisionEngine()
         self.journal = TradeJournal()
         self.journal.initialize()
         self.trader = PaperTrader(journal=self.journal)
@@ -190,6 +192,16 @@ class TradingAssistantService:
             summary = self.chart_explainer.summarize(analysis)
             logger.info("[chart-analyze] stage=4 done summary=%s", summary)
 
+            logger.info("[chart-analyze] stage=5 decision_engine.decide")
+            data_by_tf = self._build_multiframe_context(symbol, timeframe, limit)
+            decision = self.decision_engine.decide(df, analysis, data_by_tf=data_by_tf)
+            logger.info(
+                "[chart-analyze] stage=5 done decision=%s score=%s rr=%s",
+                decision.decision,
+                decision.ai_score,
+                decision.risk_reward,
+            )
+
             payload = {
                 "symbol": analysis.symbol,
                 "timeframe": analysis.timeframe,
@@ -198,6 +210,7 @@ class TradingAssistantService:
                 "setup": analysis.setup.to_dict() if analysis.setup else None,
                 "summary": summary,
                 "drawings": drawings,
+                "decision": decision.to_dict(),
             }
             logger.info("[chart-analyze] complete drawings=%d", len(drawings))
             return payload

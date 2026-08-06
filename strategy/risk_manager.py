@@ -63,3 +63,30 @@ class RiskManager:
         risk_amount = balance * self.risk_per_trade
         size = risk_amount / risk_distance if risk_distance > 0 else 0.0
         return round(min(size, balance * self.max_position_size), 2)
+
+    def calculate_fibonacci_retracement(self, high: float, low: float, ratio: float) -> float:
+        """Return a Fibonacci retracement level within a swing range.
+
+        ``ratio`` is the retracement fraction (e.g. 0.618) measured from the
+        swing low toward the swing high for an up-swing, or from the swing high
+        toward the swing low for a down-swing.
+        """
+        if high <= low:
+            return low
+        return round(high - (high - low) * ratio, 6)
+
+    def calculate_fibonacci_golden_zone(self, high: float, low: float) -> tuple:
+        """Return the (lower, upper) bounds of the 0.618-0.786 golden zone."""
+        if high <= low:
+            return (low, high)
+        lower = self.calculate_fibonacci_retracement(high, low, 0.786)
+        upper = self.calculate_fibonacci_retracement(high, low, 0.618)
+        return (min(lower, upper), max(lower, upper))
+
+    def calculate_take_profit_at_rr(self, entry_price: float, stop_loss: float, direction: str, rr_ratio: float = 2.0) -> float:
+        """Calculate a take-profit target at a configurable risk-reward ratio."""
+        risk = abs(entry_price - stop_loss)
+        target_distance = risk * max(rr_ratio, 1.0)
+        if direction == "long":
+            return round(entry_price + target_distance, 2)
+        return round(entry_price - target_distance, 2)

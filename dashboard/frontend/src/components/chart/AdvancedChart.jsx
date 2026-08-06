@@ -34,10 +34,11 @@ const AdvancedChart = forwardRef(function AdvancedChart(
   const cleanupsRef = useRef([]);
 
   useImperativeHandle(ref, () => ({
-    drawAnalysis: (analysis) => {
+drawAnalysis: (analysis) => {
       if (!candleSeriesRef.current) return [];
-      // Clear previous overlays before drawing new ones.
+      // Clear previous overlays (price lines, line/area series) and markers.
       cleanupsRef.current = clearDrawings(cleanupsRef.current);
+      createSeriesMarkers(candleSeriesRef.current, []);
       cleanupsRef.current = drawAnalysis(
         candles,
         analysis,

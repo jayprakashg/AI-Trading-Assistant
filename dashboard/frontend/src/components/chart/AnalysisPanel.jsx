@@ -100,7 +100,12 @@ export default function AnalysisPanel({ analysis, loading = false }) {
           <FiCpu size={16} className="text-primary" />
           Smart Analysis
         </div>
-        <div className="flex items-center gap-2">
+<div className="flex items-center gap-2">
+          {setup && (
+            <Badge variant={String(setup.direction).toLowerCase() === 'long' ? 'buy' : 'sell'}>
+              {String(setup.direction).toLowerCase() === 'long' ? 'BUY' : 'SELL'}
+            </Badge>
+          )}
           <Badge variant="neutral">
             {(analysis.confidence * 100).toFixed(0)}% conf
           </Badge>
@@ -115,7 +120,7 @@ export default function AnalysisPanel({ analysis, loading = false }) {
           <p className="text-xs font-semibold uppercase tracking-wider text-muted mb-1.5">
             Trade Setup · {setup.direction}
           </p>
-          <div className="grid grid-cols-2 gap-2 text-sm">
+<div className="grid grid-cols-2 gap-2 text-sm">
             <div>
               <span className="text-muted text-xs">Entry </span>
               <span className="text-buy font-semibold">{formatPrice(setup.entry)}</span>
@@ -134,6 +139,15 @@ export default function AnalysisPanel({ analysis, loading = false }) {
           <div className="mt-2 text-xs text-muted">
             R/R {(setup.risk_reward ?? 0).toFixed(2)}
           </div>
+          <div className="mt-1.5 text-xs text-muted">
+            Invalidation <span className="text-sell font-semibold">{formatPrice(setup.stop_loss)}</span>
+          </div>
+{setup.summary && (
+            <div className="mt-2 text-xs text-muted leading-relaxed">
+              <span className="font-semibold uppercase tracking-wider text-muted">Trade Reason </span>
+              {setup.summary}
+            </div>
+          )}
         </div>
       )}
 
