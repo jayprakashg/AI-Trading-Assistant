@@ -1,39 +1,27 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
-import {
-  FiBookOpen,
-  FiDollarSign,
-  FiAward,
-  FiActivity,
-  FiTrendingUp,
-  FiLayout,
-} from 'react-icons/fi';
+import { motion } from 'framer-motion';
+import { FiTrendingUp, FiActivity, FiArrowRight, FiZap, FiCpu } from 'react-icons/fi';
 import { useWebSocket } from '../hooks/useWebSocket';
 import { useApi } from '../hooks/useApi';
 import { fetchSignal, fetchMarketPrices } from '../services/api';
-import { useTrades } from '../hooks/useTrades';
-import PageHeader from '../components/ui/PageHeader';
-import MarketCard from '../components/dashboard/MarketCard';
-import StatCard from '../components/dashboard/StatCard';
-import QuickActions from '../components/dashboard/QuickActions';
-import PortfolioSummary from '../components/dashboard/PortfolioSummary';
-import PerformanceOverview from '../components/dashboard/PerformanceOverview';
-import AIScoreSummary from '../components/dashboard/AIScoreSummary';
-import TradeTable from '../components/trade/TradeTable';
-import { formatCurrency, formatNumber } from '../utils/formatters';
+import AnimatedCandles from '../components/dashboard/AnimatedCandles';
+import EconomicCalendar from '../components/dashboard/EconomicCalendar';
+import { formatPrice } from '../utils/formatters';
 import { getMarketMeta } from '../utils/marketMeta';
-import { useToast } from '../context/ToastContext';
 
 /**
- * Executive overview dashboard.
- * Purpose-built as a non-trading overview screen — no candlestick chart lives here.
+ * Dashboard — Phase 11.
+ *
+ * Full-screen (100vw × 100vh) market dashboard with a professional animated
+ * candlestick background (decorative, not a real chart), a centered live
+ * market hero (symbols + prices + AI signal status) and a floating bottom-left
+ * Economic Calendar panel with live upcoming events & high-impact news.
  */
 export default function Dashboard() {
   const { selectedSymbol, selectedTimeframe, settings } = useOutletContext();
-  const { success } = useToast();
   const navigate = useNavigate();
 
-  // Live signal stream (used for AI score summary only).
   const [live, setLive] = useState(null);
   const { status } = useWebSocket({
     symbol: selectedSymbol,
@@ -41,14 +29,12 @@ export default function Dashboard() {
     onMessage: setLive,
   });
 
-  // Initial REST signal.
   const { data: restSignal, loading: signalLoading } = useApi(
     fetchSignal,
     [selectedSymbol, selectedTimeframe],
     { deps: [selectedSymbol, selectedTimeframe] }
   );
 
-  // Market prices for the overview cards.
   const symbols = settings?.symbols || ['BTCUSDT', 'ETHUSDT', 'XRPUSDT', 'XAUUSD'];
   const [marketPrices, setMarketPrices] = useState({});
   const [pricesLoading, setPricesLoading] = useState(true);
@@ -94,102 +80,46 @@ export default function Dashboard() {
     return map;
   }, [marketPrices]);
 
-  // Trades for history + analytics.
-  const { trades, loading: tradesLoading, analytics } = useTrades(100);
-
   const signal = useMemo(() => live?.signal || restSignal?.signal || null, [live, restSignal]);
   const explanation = useMemo(
     () =>
       live?.explanation ||
       restSignal?.explanation ||
-      'No actionable trade signal was generated.',
+      'Live AI signal streaming for the selected market.',
     [live, restSignal]
   );
 
-  // Open trades = trades with status 'open'.
-  const openTrades = useMemo(
-    () => (trades || []).filter((t) => (t.status || '').toLowerCase() === 'open').length,
-    [trades]
-  );
-
-  // Today's P&L from trades closed today.
-  const todaysPnl = useMemo(() => {
-    const today = new Date().toISOString().slice(0, 10);
-    return (trades || [])
-      .filter((t) => t.pnl != null && (t.closed_at || '').slice(0, 10) === today)
-      .reduce((s, t) => s + Number(t.pnl || 0), 0);
-  }, [trades]);
-
-  const handleMarketClick = useCallback(
-    (symbol) => {
-      success(`Switched to ${getMarketMeta(symbol).name}. Use the top selector to change pair.`);
-    },
-    [success]
-  );
-
-const handleAnalyze = useCallback(() => {
-    success('Opening Markets trading workspace for analysis…');
-    navigate('/markets');
-  }, [success, navigate]);
+  // `signal` is the full TradeSignal object — derive a scalar display value.
+  const signalType = useMemo(() => {
+    if (!signal) return 'NO_TRADE';
+    if (typeof signal === 'string') return signal.toUpperCase();
+    return (signal?.direction || 'NO_TRADE').toUpperCase();
+  }, [signal]);
+  const isBullish = signalType === 'BUY' || signalType === 'LONG';
+  const isBearish = signalType === 'SELL' || signalType === 'SHORT';
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Executive Dashboard"
-        subtitle="High-level overview of portfolio performance, live market status, and AI signals."
-      />
-
-      {/* Top stats */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard
-          label="Total Trades"
-          value={formatNumber(analytics.totalTrades, 0)}
-          icon={<FiBookOpen size={20} />}
-          delay={0}
-        />
-        <StatCard
-          label="Open Trades"
-          value={formatNumber(openTrades, 0)}
-          icon={<FiTrendingUp size={20} />}
-          trend={openTrades > 0 ? 'positive' : 'neutral'}
-          delay={0.05}
-        />
-        <StatCard
-          label="Today's P&L"
-          value={formatCurrency(todaysPnl)}
-          icon={<FiDollarSign size={20} />}
-          trend={todaysPnl >= 0 ? 'positive' : 'negative'}
-          delay={0.1}
-        />
-        <StatCard
-          label="Win Rate"
-          value={`${formatNumber(analytics.winRate, 1)}%`}
-          icon={<FiAward size={20} />}
-          trend={analytics.winRate >= 50 ? 'positive' : 'negative'}
-          delay={0.15}
-        />
+    <div className="relative w-full h-full min-h-screen overflow-hidden bg-base">
+      {/* Animated candlestick background */}
+      <div className="absolute inset-0 z-0">
+        <AnimatedCandles className="w-full h-full" />
       </div>
 
-      {/* AI + Live status */}
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-        <div className="xl:col-span-2">
-          <AIScoreSummary signal={signal} explanation={explanation} loading={signalLoading && !live} />
-        </div>
-        <PortfolioSummary analytics={analytics} />
-      </div>
+      {/* Subtle gradient overlays for readability */}
+      <div className="absolute inset-0 z-[1] bg-gradient-to-b from-base/60 via-transparent to-base/80 pointer-events-none" />
+      <div className="absolute inset-0 z-[1] bg-gradient-to-r from-base/40 via-transparent to-base/40 pointer-events-none" />
 
-      {/* Live market status */}
-      <div>
-        <div className="flex items-center gap-2 mb-4">
-          <FiActivity className="text-primary" size={18} />
-          <h2 className="text-lg font-semibold text-white">Live Market Status</h2>
-          <span
-            className={`ml-auto inline-flex items-center gap-1.5 text-xs font-semibold ${
-              status === 'connected' ? 'text-buy' : status === 'connecting' ? 'text-warning' : 'text-sell'
-            }`}
-          >
+      {/* Center hero */}
+      <div className="relative z-[2] flex flex-col items-center justify-center w-full h-full px-6">
+        <motion.div
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.6 }}
+          className="text-center"
+        >
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-base/70 border border-border/60 backdrop-blur mb-5">
             <span
-              className={`w-2 h-2 rounded-full ${
+              className={`w-1.5 h-1.5 rounded-full ${
                 status === 'connected'
                   ? 'bg-buy animate-pulse'
                   : status === 'connecting'
@@ -197,61 +127,136 @@ const handleAnalyze = useCallback(() => {
                   : 'bg-sell'
               }`}
             />
-            {status === 'connected' ? 'Connected' : status === 'connecting' ? 'Connecting' : 'Offline'}
-          </span>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-          {symbols.map((sym, i) => (
-            <MarketCard
-              key={sym}
-              symbol={sym}
-              price={marketPrices[sym]?.price}
-              change24h={changeMap[sym] ?? 0}
-              delay={i * 0.05}
-              onClick={() => handleMarketClick(sym)}
-            />
-          ))}
-        </div>
-      </div>
+            <span className="text-[11px] font-semibold text-muted uppercase tracking-widest">
+              {status === 'connected' ? 'Live Market Stream' : status === 'connecting' ? 'Connecting…' : 'Offline'}
+            </span>
+          </div>
 
-      {/* Performance + Recent trades */}
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-        <div className="xl:col-span-2">
-          <PerformanceOverview analytics={analytics} />
-        </div>
-        <div className="xl:col-span-1">
-          <div className="card">
-            <div className="p-5">
-              <div className="flex items-center gap-2 mb-5">
-                <FiLayout size={18} className="text-primary" />
-                <h3 className="text-base font-semibold text-white">Recent Signals</h3>
-              </div>
-              <AIScoreSummary
-                signal={signal}
-                explanation={explanation}
-                loading={signalLoading && !live}
-                compact
-              />
+          <h1 className="text-4xl sm:text-6xl font-black text-white leading-tight mb-3">
+            AI Trading{' '}
+            <span className="bg-gradient-to-r from-primary to-buy bg-clip-text text-transparent">
+              Terminal
+            </span>
+          </h1>
+          <p className="text-sm sm:text-base text-muted max-w-md mx-auto leading-relaxed">
+            Professional dark-trading command center with live AI signals,
+            advanced chart analysis, and real-time market intelligence.
+          </p>
+
+          {/* CTA buttons */}
+          <div className="flex items-center justify-center gap-3 mt-8 flex-wrap">
+            <button
+              onClick={() => navigate('/markets')}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary hover:bg-primary-hover text-white text-sm font-semibold transition-colors"
+            >
+              <FiTrendingUp size={15} />
+              Open Market View
+            </button>
+            <button
+              onClick={() => navigate('/build-strategy')}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-base/70 border border-border text-white text-sm font-semibold hover:bg-surface transition-colors"
+            >
+              <FiCpu size={15} />
+              Build Strategy
+              <FiArrowRight size={14} />
+            </button>
+          </div>
+        </motion.div>
+
+        {/* Live ticker cards */}
+        <motion.div
+          initial={{ opacity: 0, y: 24 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.6, delay: 0.2 }}
+          className="w-full max-w-3xl mt-10"
+        >
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+            {symbols.map((sym, i) => {
+              const meta = getMarketMeta(sym);
+              const change = changeMap[sym] ?? 0;
+              const up = change >= 0;
+              return (
+                <button
+                  key={sym}
+                  onClick={() => navigate('/markets')}
+                  className="group text-left rounded-card bg-base/70 backdrop-blur border border-border/60 px-4 py-3 hover:border-primary/50 hover:bg-surface/70 transition-all duration-300"
+                >
+                  <div className="flex items-center justify-between mb-2">
+                    <span
+                      className="flex items-center justify-center w-7 h-7 rounded-lg text-xs font-bold"
+                      style={{ backgroundColor: `${meta.color}22`, color: meta.color }}
+                    >
+                      {meta.icon}
+                    </span>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-muted">
+                      {up ? '+' : ''}
+                      {change.toFixed(2)}%
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-muted truncate">{meta.name}</p>
+                  <p className="text-sm sm:text-base font-bold text-white tabular-nums truncate">
+                    {pricesLoading ? '…' : formatPrice(marketPrices[sym]?.price)}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+        </motion.div>
+
+        {/* AI signal strip */}
+        <motion.div
+          initial={{ opacity: 0, y: 24 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.6, delay: 0.35 }}
+          className="w-full max-w-3xl mt-6"
+        >
+          <div className="flex items-center gap-3 rounded-card bg-base/70 backdrop-blur border border-border/60 px-4 py-3">
+            <div
+              className={`flex items-center justify-center w-10 h-10 rounded-xl shrink-0 ${
+                isBullish
+                  ? 'bg-buy/15 text-buy'
+                  : isBearish
+                  ? 'bg-sell/15 text-sell'
+                  : 'bg-surface2 text-muted'
+              }`}
+            >
+              {signalLoading && !live ? (
+                <FiActivity size={18} className="animate-pulse" />
+              ) : (
+                <FiZap size={18} />
+              )}
             </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-xs font-bold text-muted uppercase tracking-wider">
+                  AI Signal · {selectedSymbol}
+                </span>
+                <span
+                  className={`text-xs font-black tracking-widest ${
+                    isBullish ? 'text-buy' : isBearish ? 'text-sell' : 'text-muted'
+                  }`}
+                >
+                  {signalLoading && !live ? 'ANALYZING…' : signalType}
+                </span>
+              </div>
+              <p className="text-xs text-muted truncate mt-0.5">
+                {signalLoading && !live ? 'Fetching live signal…' : explanation}
+              </p>
+            </div>
+            <button
+              onClick={() => navigate('/markets')}
+              className="hidden sm:flex items-center gap-1.5 px-3 py-2 rounded-lg bg-primary/15 text-primary text-xs font-semibold hover:bg-primary/25 transition-colors shrink-0"
+            >
+              Full Analysis
+              <FiArrowRight size={13} />
+            </button>
           </div>
-        </div>
+        </motion.div>
       </div>
 
-      {/* Recent trades */}
-      <div className="card">
-        <div className="p-5">
-          <div className="flex items-center gap-2">
-            <FiBookOpen size={18} className="text-primary" />
-            <h3 className="text-base font-semibold text-white">Recent Trades</h3>
-          </div>
-        </div>
-        <div className="px-5 pb-5">
-          <TradeTable trades={trades} loading={tradesLoading} pageSize={6} showSearch={false} compact />
-        </div>
-      </div>
-
-      {/* Quick actions */}
-      <QuickActions onAnalyze={handleAnalyze} />
+      {/* Floating Economic Calendar — bottom-left */}
+      <EconomicCalendar />
     </div>
   );
 }
+

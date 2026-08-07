@@ -25,6 +25,7 @@ import { getMarketMeta } from '../utils/marketMeta';
  * Professional trading terminal (TradingView/CoinGlass style).
  * The ONLY page with a candlestick chart.
  * Layout: compact toolbar → full-width chart (with header strip) → AI panel → bottom tabs.
+ * Phase 11: full width & full height (fills the available viewport below the header).
  */
 export default function Markets() {
   const { selectedSymbol, selectedTimeframe, settings } = useOutletContext();
@@ -39,16 +40,16 @@ export default function Markets() {
   const [alertsOn, setAlertsOn] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
 
-  // Dynamic chart height: 78% of the viewport height (clamped to a sane range),
-  // auto-resized on browser window resize. No fixed pixel height.
+  // Dynamic chart height: ~60vh reserved for the chart so the toolbar, AI panel
+  // and bottom tabs all fit on one full-height viewport (auto-resized on resize).
   const [chartHeight, setChartHeight] = useState(() =>
-    Math.max(420, Math.min(window.innerHeight * 0.78, window.innerHeight - 220))
+    Math.max(360, Math.min(window.innerHeight * 0.6, window.innerHeight - 260))
   );
 
   useEffect(() => {
     const onResize = () => {
       setChartHeight(
-        Math.max(420, Math.min(window.innerHeight * 0.78, window.innerHeight - 220))
+        Math.max(360, Math.min(window.innerHeight * 0.6, window.innerHeight - 260))
       );
     };
     window.addEventListener('resize', onResize);
