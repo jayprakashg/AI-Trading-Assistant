@@ -1,12 +1,21 @@
 import React, { useMemo, useState } from 'react';
-import { FiSearch, FiRefreshCw, FiStar, FiLayers, FiPenTool, FiBell, FiChevronDown } from 'react-icons/fi';
+import {
+  FiSearch,
+  FiRefreshCw,
+  FiStar,
+  FiLayers,
+  FiPenTool,
+  FiBell,
+  FiChevronDown,
+  FiMaximize,
+} from 'react-icons/fi';
 import { getMarketMeta } from '../../utils/marketMeta';
 
 const DEFAULT_FAVORITES = ['BTCUSDT', 'ETHUSDT'];
 
 /**
- * Compact TradingView-style top toolbar for the Markets trading terminal.
- * Slim strip (no card) with symbol tabs, timeframe pills, and tool toggles.
+ * Professional flat TradingView-style terminal toolbar.
+ * Slim strip (no card) with symbol tabs, timeframe pills and tool toggles.
  */
 export default function MarketToolbar({
   symbols = [],
@@ -15,10 +24,11 @@ export default function MarketToolbar({
   selectedTimeframe,
   onSymbolChange,
   onTimeframeChange,
-onRefresh,
+  onRefresh,
   onToggleIndicators,
   onToggleSmartMoney,
   onToggleAlerts,
+  onToggleFullscreen,
   indicatorsOn = false,
   smartMoneyOn = false,
   alertsOn = false,
@@ -43,8 +53,13 @@ onRefresh,
       ? { color: '#F59E0B', label: 'CONNECTING' }
       : { color: '#EF4444', label: 'OFFLINE' };
 
+  const toolBtn = (active) =>
+    `flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors ${
+      active ? 'bg-[#2A2E39] text-white' : 'text-[#9598A1] hover:text-white hover:bg-[#2A2E39]/60'
+    }`;
+
   return (
-    <div className="flex items-center gap-2 flex-wrap bg-surface border border-border rounded-card px-2.5 py-2 shadow-card">
+    <div className="flex items-center gap-1.5 flex-wrap bg-[#131722] border border-[#2A2E39]/80 rounded-lg px-2 py-1.5">
       {/* Symbol tabs */}
       <div className="flex items-center gap-0.5">
         {symbols.map((s) => {
@@ -54,10 +69,8 @@ onRefresh,
             <button
               key={s}
               onClick={() => onSymbolChange(s)}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                active
-                  ? 'bg-primary/15 text-white'
-                  : 'text-muted hover:text-white hover:bg-surface2'
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors ${
+                active ? 'bg-[#2A2E39] text-white' : 'text-[#9598A1] hover:text-white hover:bg-[#2A2E39]/60'
               }`}
               title={m.name}
             >
@@ -68,7 +81,7 @@ onRefresh,
         })}
       </div>
 
-      <div className="w-px h-5 bg-border mx-1" />
+      <div className="w-px h-5 bg-[#2A2E39] mx-1" />
 
       {/* Timeframe pills */}
       <div className="flex items-center gap-0.5">
@@ -79,7 +92,7 @@ onRefresh,
               key={tf}
               onClick={() => onTimeframeChange(tf)}
               className={`px-2 py-1 rounded-md text-xs font-semibold transition-colors ${
-                active ? 'bg-primary/20 text-primary' : 'text-muted hover:text-white hover:bg-surface2'
+                active ? 'bg-[#2A2E39] text-[#F5C543]' : 'text-[#9598A1] hover:text-white hover:bg-[#2A2E39]/60'
               }`}
             >
               {tf}
@@ -88,50 +101,35 @@ onRefresh,
         })}
       </div>
 
-      <div className="w-px h-5 bg-border mx-1" />
+      <div className="w-px h-5 bg-[#2A2E39] mx-1" />
 
       {/* Tool toggles */}
-      <button
-        onClick={onToggleIndicators}
-        className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-          indicatorsOn ? 'bg-primary/15 text-primary' : 'text-muted hover:text-white hover:bg-surface2'
-        }`}
-      >
+      <button onClick={onToggleIndicators} className={toolBtn(indicatorsOn)}>
         <FiLayers size={13} />
-        Indicators
+        <span className="hidden sm:inline">Indicators</span>
       </button>
-      <button
-        onClick={onToggleSmartMoney}
-        className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-          smartMoneyOn ? 'bg-primary/15 text-primary' : 'text-muted hover:text-white hover:bg-surface2'
-        }`}
-      >
+      <button onClick={onToggleSmartMoney} className={toolBtn(smartMoneyOn)}>
         <FiPenTool size={13} />
-        Smart Money
+        <span className="hidden md:inline">Drawing Tools</span>
       </button>
-      <button
-        onClick={onToggleAlerts}
-        className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-          alertsOn ? 'bg-primary/15 text-primary' : 'text-muted hover:text-white hover:bg-surface2'
-        }`}
-      >
+      <button onClick={onToggleAlerts} className={toolBtn(alertsOn)}>
         <FiBell size={13} />
-        Alerts
+        <span className="hidden sm:inline">Alerts</span>
       </button>
 
       {/* Symbol search */}
       <div className="relative ml-auto flex items-center">
-        <FiSearch className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" size={13} />
+        <FiSearch className="absolute left-2 top-1/2 -translate-y-1/2 text-[#9598A1]" size={12} />
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search"
-          className="bg-base border border-border rounded-lg pl-8 pr-2 py-1.5 text-xs text-white placeholder-muted focus:outline-none focus:border-primary/50 w-28"
+          className="bg-[#1E222D] border border-[#2A2E39] rounded-md pl-6 pr-2 py-1 text-xs text-white placeholder-[#565B66] focus:outline-none focus:border-[#2962FF]/60 w-24 sm:w-28"
         />
         {query && (
-          <div className="absolute top-full right-0 mt-1 w-56 z-30 bg-surface border border-border rounded-card p-1.5 max-h-56 overflow-y-auto shadow-card">
+          <div className="absolute top-full right-0 mt-1 w-56 z-30 bg-[#1E222D] border border-[#2A2E39] rounded-lg p-1.5 max-h-56 overflow-y-auto shadow-2xl">
             {filtered.length === 0 ? (
-              <p className="text-xs text-muted px-3 py-2">No matches</p>
+              <p className="text-xs text-[#9598A1] px-3 py-2">No matches</p>
             ) : (
               filtered.map((s) => {
                 const m = getMarketMeta(s);
@@ -143,7 +141,7 @@ onRefresh,
                       onSymbolChange(s);
                       setQuery('');
                     }}
-                    className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg hover:bg-surface2 transition-colors text-left"
+                    className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-md hover:bg-[#2A2E39] transition-colors text-left"
                   >
                     <span className="flex items-center gap-2 min-w-0">
                       <span
@@ -154,7 +152,7 @@ onRefresh,
                       </span>
                       <span className="min-w-0">
                         <span className="block text-sm font-medium text-white truncate">{s}</span>
-                        <span className="block text-xs text-muted truncate">{m.name}</span>
+                        <span className="block text-xs text-[#9598A1] truncate">{m.name}</span>
                       </span>
                     </span>
                     <span
@@ -166,7 +164,7 @@ onRefresh,
                           prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s]
                         );
                       }}
-                      className={`text-sm ${fav ? 'text-warning' : 'text-muted hover:text-white'}`}
+                      className={`text-sm ${fav ? 'text-warning' : 'text-[#9598A1] hover:text-white'}`}
                     >
                       <FiStar size={13} fill={fav ? 'currentColor' : 'none'} />
                     </span>
@@ -178,8 +176,8 @@ onRefresh,
         )}
       </div>
 
-{/* Live indicator */}
-      <span className="flex items-center gap-1.5 text-[11px] font-bold tracking-wide">
+      {/* Live indicator */}
+      <span className="flex items-center gap-1.5 text-[11px] font-bold tracking-wide ml-1">
         <span
           className="w-1.5 h-1.5 rounded-full"
           style={{ backgroundColor: liveDot.color, boxShadow: `0 0 6px ${liveDot.color}` }}
@@ -187,14 +185,24 @@ onRefresh,
         <span style={{ color: liveDot.color }}>{liveDot.label}</span>
       </span>
 
+      {/* Fullscreen */}
+      <button
+        onClick={onToggleFullscreen}
+        className="flex items-center justify-center w-7 h-7 rounded-md text-[#9598A1] hover:text-white hover:bg-[#2A2E39]/60 transition-colors"
+        title="Fullscreen"
+      >
+        <FiMaximize size={13} />
+      </button>
+
       {/* Refresh */}
       <button
         onClick={onRefresh}
-        className="flex items-center justify-center w-7 h-7 rounded-lg text-muted hover:text-white hover:bg-surface2 transition-colors"
+        className="flex items-center justify-center w-7 h-7 rounded-md text-[#9598A1] hover:text-white hover:bg-[#2A2E39]/60 transition-colors"
         title="Refresh"
       >
-        <FiRefreshCw size={14} />
+        <FiRefreshCw size={13} />
       </button>
     </div>
   );
 }
+

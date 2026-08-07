@@ -103,3 +103,71 @@
   height: 100%;
   min-height: 420px;
 }
+
+/* ------------------------------------------------------------------ *
+ * Premium chart loading overlays (Phase 12)
+ * ------------------------------------------------------------------ */
+
+@keyframes chartShimmer {
+  0% {
+    background-position: -400px 0;
+  }
+  100% {
+    background-position: 400px 0;
+  }
+}
+
+.chart-loading-overlay {
+  background: linear-gradient(
+    110deg,
+    rgba(30, 34, 45, 0.7) 10%,
+    rgba(42, 46, 57, 0.85) 30%,
+    rgba(30, 34, 45, 0.7) 55%
+  );
+  background-size: 400px 100%;
+  animation: chartShimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes chartSpinner {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+.chart-spinner {
+  width: 40px;
+  height: 40px;
+  border: 3px solid rgba(148, 163, 184, 0.2);
+  border-top-color: #3b82f6;
+  border-radius: 50%;
+  animation: chartSpinner 0.8s linear infinite;
+}
+
+.chart-shimmer-bar {
+  background: linear-gradient(
+    110deg,
+    rgba(42, 46, 57, 0.6) 10%,
+    rgba(59, 130, 246, 0.5) 35%,
+    rgba(42, 46, 57, 0.6) 60%
+  );
+  background-size: 400px 100%;
+  animation: chartShimmer 1.4s ease-in-out infinite;
+}
+
+/* Fade-in for chart transitions */
+.chart-fade {
+  animation: chartFade 0.35s ease-out;
+}
+@keyframes chartFade {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

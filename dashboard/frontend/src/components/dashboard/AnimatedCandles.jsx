@@ -223,7 +223,6 @@ function draw(ctx, width, height, candles, scroll, barSpacing, rightPad, topPad,
 
 export default function AnimatedCandles({ className = '' }) {
   const canvasRef = useRef(null);
-  const stateRef = useRef(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;

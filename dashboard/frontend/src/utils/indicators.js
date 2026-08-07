@@ -9,6 +9,12 @@
  * @param {number} period
  * @returns {number[]} EMA aligned with input (leading nulls).
  */
+
+// Premium volume colour palette (matches institutional-teal/red accents).
+const VOLUME_UP = 'rgba(38,166,154,0.45)';
+const VOLUME_DOWN = 'rgba(239,83,80,0.45)';
+const VOLUME_UP_HOVER = 'rgba(38,166,154,0.7)';
+const VOLUME_DOWN_HOVER = 'rgba(239,83,80,0.7)';
 export function ema(values, period) {
   const k = 2 / (period + 1);
   const out = new Array(values.length).fill(null);
@@ -130,7 +136,7 @@ export function buildIndicatorData(candles) {
         : {
             time: times[i],
             value: Number(c.volume),
-            color: Number(c.close) >= Number(c.open) ? 'rgba(38,166,154,0.5)' : 'rgba(239,83,80,0.5)',
+            color: Number(c.close) >= Number(c.open) ? VOLUME_UP : VOLUME_DOWN,
           }
     )
     .filter(Boolean);

@@ -1,5 +1,17 @@
 # Implementation TODO
 
+## Phase 12 – Institutional-Grade Trading Terminal (Market View)
+
+- [ ] 1. `AdvancedChart.jsx`: Upgrade chart rendering — premium candlesticks (border/width/wick/spacing), smooth anti-aliased EMA lines, improved Volume + RSI panels with bands, adaptive price & time formatting, professional crosshair with floating price/time labels, premium shimmer loading overlay, subtle watermark.
+- [ ] 2. `utils/indicators.js`: Refine volume colors to premium palette.
+- [ ] 3. `Markets.jsx`: Maximize chart area, reduce padding, better fullscreen (wrap whole workspace), responsive.
+- [ ] 4. `index.css`: Add shimmer/spinner loading animation keyframes + helper classes.
+- [ ] 5. Structure chart code for future AI overlay layers (Entry/SL/TP/Order Blocks/FVG/Liquidity/BOS/CHoCH) without redesign.
+- [ ] 6. Run `npm run build` — must complete with 0 errors.
+- [ ] 7. Verify all existing AI/trading features unchanged + high FPS.
+
+---
+
 ## Phase 11 – UI/UX (Header Tabs + Full-Screen Dashboard / Market View / Build Strategy)
 
 - [x] 1. `AnimatedCandles.jsx`: Canvas-based animated candlestick background (right→left scroll, random-walk market movement, Hammer/Shooting Star/Bullish Engulfing/Bearish Engulfing patterns, grid + price axis, DPR-aware resize).
