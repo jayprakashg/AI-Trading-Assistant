@@ -1,0 +1,4 @@
+﻿BTC-like keys sample: ['ETH/BTC', 'LTC/BTC', 'BNB/BTC', 'NEO/BTC', 'BCC/BTC', 'GAS/BTC', 'BTC/USDT', 'HSR/BTC', 'MCO/BTC', 'WTC/BTC']
+'BTC/USDT' in markets: True
+'BTCUSDT' in markets: False
+len: 4564

@@ -1,10 +1,10 @@
 export function getWebSocketUrl(symbol, timeframe) {
+  // Use a RELATIVE WebSocket URL so the request goes through the current
+  // host/port (e.g. the Vite dev server proxy at any port it runs on). This
+  // avoids ERR_CONNECTION_REFUSED when the app is served from a non-5173 port.
   const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
-  const hostname = window.location.hostname === 'localhost' ? '127.0.0.1' : window.location.hostname;
-  const port = window.location.port === '5173' ? '8000' : window.location.port;
-  const host = port ? `${hostname}:${port}` : hostname;
   const query = `symbol=${encodeURIComponent(symbol)}&timeframe=${encodeURIComponent(timeframe)}`;
-  return `${protocol}://${host}/ws/signals?${query}`;
+  return `${protocol}://${window.location.host}/ws/signals?${query}`;
 }
 
 /**

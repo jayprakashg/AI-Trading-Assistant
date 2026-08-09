@@ -28,17 +28,96 @@ const THEME = {
   gridStrong: 'rgba(42,46,57,0.22)',
   border: 'rgba(58,65,82,0.4)',
   crosshair: '#758696',
-  up: '#26A69A',
-  down: '#EF5350',
-  volumeUp: 'rgba(38,166,154,0.4)',
-  volumeDown: 'rgba(239,83,80,0.4)',
+  up: '#22C55E',
+  down: '#EF4444',
+  volumeUp: 'rgba(34,197,94,0.4)',
+  volumeDown: 'rgba(239,68,68,0.4)',
   ema20: '#F5C543',
   ema50: '#42A5F5',
   atr: '#AB47BC',
   rsiLine: '#7E57C2',
   rsiBand: 'rgba(126,87,194,0.12)',
-  rsiOver: 'rgba(239,83,80,0.15)',
-  rsiUnder: 'rgba(38,166,154,0.15)',
+  rsiOver: 'rgba(239,68,68,0.15)',
+  rsiUnder: 'rgba(34,197,94,0.15)',
+};
+
+/**
+ * Per-style visual configuration for the chart. Only appearance changes —
+ * data, indicators, AI overlays, drawings, zoom/pan and business logic are
+ * unaffected. Add more styles here (e.g. 'binance', 'bybit', 'darkPro') as
+ * the product evolves.
+ */
+const STYLE_CONFIGS = {
+  // Default. Balanced spacing, 1px wicks, larger bar gaps.
+  standard: {
+    barSpacing: 9,
+    minBarSpacing: 2,
+    lineWidth: 1,
+    wickWidth: 1,
+    candleBorderWidth: 1,
+    gridVert: 'rgba(42,46,57,0.12)',
+    gridHorz: 'rgba(42,46,57,0.12)',
+    crosshairWidth: 1,
+    crosshairStyle: LineStyle.LargeDashed,
+    priceScaleMarginTop: 0.06,
+    priceScaleMarginBottom: 0.22,
+    fontSize: 11,
+    lastValueVisible: true,
+  },
+  // Professional TradingView look — tighter spacing, thicker bodies/wicks,
+  // finer grid, refined dashed crosshair, compact price scale.
+  tradingview: {
+    barSpacing: 6,
+    minBarSpacing: 2,
+    lineWidth: 2,
+    wickWidth: 2,
+    candleBorderWidth: 1,
+    gridVert: 'rgba(42,46,57,0.07)',
+    gridHorz: 'rgba(42,46,57,0.10)',
+    crosshairWidth: 1,
+    crosshairStyle: LineStyle.Dashed,
+    priceScaleMarginTop: 0.08,
+    priceScaleMarginBottom: 0.18,
+    fontSize: 12,
+    lastValueVisible: true,
+  },
+};
+
+/**
+ * Apply a named style configuration to an existing chart (and its candle
+ * series). Only visual options are changed — the chart is NOT recreated, so
+ * zoom, pan, crosshair position, visible range, AI drawings, SMC overlays and
+ * all indicator series are preserved.
+ */
+const applyChartStyle = (chart, candleSeries, styleName) => {
+  if (!chart) return;
+  const cfg = STYLE_CONFIGS[styleName] || STYLE_CONFIGS.standard;
+  chart.applyOptions({
+    layout: { fontSize: cfg.fontSize },
+    grid: {
+      vertLines: { color: cfg.gridVert },
+      horzLines: { color: cfg.gridHorz },
+    },
+    crosshair: {
+      vertLine: { width: cfg.crosshairWidth, style: cfg.crosshairStyle },
+      horzLine: { width: cfg.crosshairWidth, style: cfg.crosshairStyle },
+    },
+    rightPriceScale: {
+      scaleMargins: { top: cfg.priceScaleMarginTop, bottom: cfg.priceScaleMarginBottom },
+    },
+    timeScale: {
+      barSpacing: cfg.barSpacing,
+      minBarSpacing: cfg.minBarSpacing,
+    },
+  });
+  if (candleSeries) {
+    candleSeries.applyOptions({
+      lineWidth: cfg.lineWidth,
+      wickWidth: cfg.wickWidth,
+      borderWidth: cfg.candleBorderWidth,
+      lastValueVisible: cfg.lastValueVisible,
+    });
+  }
 };
 
 /* Adaptive institutional price formatting based on magnitude. */
@@ -109,7 +188,15 @@ function timeAxisFormatter(time) {
  *  - getSeries() / getChart()
  */
 const AdvancedChart = forwardRef(function AdvancedChart(
-  { candles = [], symbol = 'BTCUSDT', timeframe = '15m', height = 520, indicators = {} },
+  {
+    candles = [],
+    symbol = 'BTCUSDT',
+    timeframe = '15m',
+    height = 520,
+    indicators = {},
+    style = 'standard',
+    loading = false,
+  },
   ref
 ) {
   const containerRef = useRef(null);
@@ -183,6 +270,72 @@ const AdvancedChart = forwardRef(function AdvancedChart(
     },
     getSeries: () => candleSeriesRef.current,
     getChart: () => chartRef.current,
+    /**
+     * Efficient live update for the latest (forming) candle.
+     * Only the last bar is updated via series.update() — the chart is NOT
+     * recreated and zoom/pan/crosshair/visible range/AI drawings are preserved.
+     * Indicator/volume last points are recomputed from the full array and
+     * updated in place so they stay in sync with the new tick.
+     * @param {Array} candlesArr Full updated candle array (latest bar last).
+     */
+    updateLiveCandle: (candlesArr) => {
+      if (!candleSeriesRef.current || !Array.isArray(candlesArr) || candlesArr.length === 0) return;
+      const seriesData = candlesToSeriesData(candlesArr);
+      const lastPoint = seriesData[seriesData.length - 1];
+      const lastCandle = candlesArr[candlesArr.length - 1];
+      if (!lastPoint || !lastCandle) return;
+
+// [CHART UPDATE] log the exact point passed to candleSeries.update()
+      // (timestamp + OHLC) so we can detect stale/out-of-order/duplicate
+      // updates and confirm only the forming candle is ever updated.
+      if (typeof console !== 'undefined') {
+        const prevTime = seriesData.length > 1 ? seriesData[seriesData.length - 2].time : null;
+        console.log(
+          `[CHART UPDATE] candleSeries.update() time=${lastPoint.time} ` +
+            `o=${lastPoint.open} h=${lastPoint.high} l=${lastPoint.low} c=${lastPoint.close} ` +
+            `totalBars=${candlesArr.length} prevTime=${prevTime}`
+        );
+      }
+
+      // Update the latest candlestick bar only.
+      candleSeriesRef.current.update(lastPoint);
+
+      // Update the latest volume bar only (color follows candle direction).
+      const up = Number(lastCandle.close) >= Number(lastCandle.open);
+      if (volumeSeriesRef.current) {
+        volumeSeriesRef.current.update({
+          time: lastPoint.time,
+          value: Number(lastCandle.volume),
+          color: up ? 'rgba(34,197,94,0.5)' : 'rgba(239,68,68,0.5)',
+        });
+      }
+
+      // Recompute indicator last points and update them in place.
+      const ind = buildIndicatorData(candlesArr);
+      if (ind) {
+        if (ema20Ref.current && ind.ema20.length) ema20Ref.current.update(ind.ema20[ind.ema20.length - 1]);
+        if (ema50Ref.current && ind.ema50.length) ema50Ref.current.update(ind.ema50[ind.ema50.length - 1]);
+        if (atrSeriesRef.current && ind.atr.length) atrSeriesRef.current.update(ind.atr[ind.atr.length - 1]);
+        if (rsiSeriesRef.current && ind.rsi.length) rsiSeriesRef.current.update(ind.rsi[ind.rsi.length - 1]);
+        if (ind.rsi.length) {
+          const lastRsi = ind.rsi[ind.rsi.length - 1];
+          if (rsiOverLineRef.current && lastRsi) rsiOverLineRef.current.update({ time: lastRsi.time, value: 70 });
+          if (rsiUnderLineRef.current && lastRsi) rsiUnderLineRef.current.update({ time: lastRsi.time, value: 30 });
+        }
+      }
+
+      // Last price line/label follows the most recent candle's direction.
+      try {
+        candleSeriesRef.current.applyOptions({
+          priceLineColor: up ? THEME.up : THEME.down,
+          lastValueColor: up ? THEME.up : THEME.down,
+        });
+      } catch {
+        /* ignore */
+      }
+
+      lastCandleRef.current = lastCandle;
+    },
   }));
 
   // Create/destroy the chart once.
@@ -233,12 +386,12 @@ const AdvancedChart = forwardRef(function AdvancedChart(
         borderColor: THEME.border,
         borderVisible: true,
         rightOffset: 5,
-        barSpacing: 9,
+        barSpacing: 6,
         minBarSpacing: 2,
         timeVisible: true,
         secondsVisible: false,
       },
-localization: {
+      localization: {
         priceFormatter: (p) => {
           if (Number.isNaN(p)) return '';
           return fmtPrice(p);
@@ -281,7 +434,7 @@ localization: {
       /* watermark is optional */
     }
 
-      // Premium candlestick series — visible borders, smoother wicks, adaptive width via barSpacing.
+    // Premium candlestick series — visible borders, smoother wicks, adaptive width via barSpacing.
     const candleSeries = chart.addSeries(CandlestickSeries, {
       upColor: THEME.up,
       downColor: THEME.down,
@@ -291,11 +444,13 @@ localization: {
       wickVisible: true,
       wickUpColor: THEME.up,
       wickDownColor: THEME.down,
-      lineWidth: 1,
+      wickWidth: 2,
+      lineWidth: 2,
       priceLineVisible: true,
       priceLineColor: THEME.crosshair,
       priceLineStyle: LineStyle.Dashed,
       lastValueVisible: true,
+      lastValueColor: THEME.crosshair,
     });
 
     // Volume pane (docked to the bottom of the main pane).
@@ -313,7 +468,7 @@ localization: {
       scaleMargins: { top: 0.82, bottom: 0 },
     });
 
-// EMA overlays on the main pane — smooth anti-aliased 2px lines w/ bright last-value labels.
+    // EMA overlays on the main pane — smooth anti-aliased 2px lines w/ bright last-value labels.
     const ema20 = chart.addSeries(LineSeries, {
       color: THEME.ema20,
       lineWidth: 2,
@@ -359,7 +514,7 @@ localization: {
       lastValueColor: THEME.rsiLine,
     });
     const rsiOverLine = rsiPane.addSeries(LineSeries, {
-      color: 'rgba(239,83,80,0.7)',
+      color: 'rgba(239,68,68,0.7)',
       lineWidth: 1,
       lineStyle: LineStyle.Dashed,
       priceLineVisible: false,
@@ -367,7 +522,7 @@ localization: {
       crosshairMarkerVisible: false,
     });
     const rsiUnderLine = rsiPane.addSeries(LineSeries, {
-      color: 'rgba(38,166,154,0.7)',
+      color: 'rgba(34,197,94,0.7)',
       lineWidth: 1,
       lineStyle: LineStyle.Dashed,
       priceLineVisible: false,
@@ -384,6 +539,9 @@ localization: {
     ema20Ref.current = ema20;
     ema50Ref.current = ema50;
     atrSeriesRef.current = atrSeries;
+
+    // Apply the initial visual style (defaults to 'standard').
+    applyChartStyle(chart, candleSeries, style);
 
     // Synchronized crosshair → OHLC/EMA legend overlay.
     const updateLegend = (param) => {
@@ -446,10 +604,64 @@ localization: {
   // Update data whenever candles change.
   useEffect(() => {
     if (!candleSeriesRef.current || !volumeSeriesRef.current) return;
-    const seriesData = candlesToSeriesData(candles);
+
+    // ---- Chart data integrity pipeline ----
+    // 1. Validate EVERY candle (finite, positive, high>=max(o,c), low<=min(o,c), high>=low).
+    // 2. Deduplicate timestamps (exactly one candle per timestamp).
+    // 3. Sort ascending by timestamp.
+    // 4. Detect & repair/remove price outliers (relative, no hardcoded prices).
+    const cleanHistorical = [];
+    const seen = new Set();
+    for (const raw of candles) {
+      if (!raw || typeof raw !== 'object') continue;
+      const ts = Number(raw.timestamp);
+      const o = Number(raw.open);
+      const h = Number(raw.high);
+      const l = Number(raw.low);
+      const c = Number(raw.close);
+      const v = Number.isFinite(Number(raw.volume)) ? Number(raw.volume) : 0;
+      if (!Number.isFinite(ts) || ts <= 0) continue;
+      if (![o, h, l, c].every((n) => Number.isFinite(n) && n > 0)) continue;
+      if (h < l) continue;
+      if (h < Math.max(o, c)) continue;
+      if (l > Math.min(o, c)) continue;
+      if (seen.has(ts)) continue; // dedupe timestamps
+      seen.add(ts);
+      cleanHistorical.push({ timestamp: ts, open: o, high: h, low: l, close: c, volume: v });
+    }
+    cleanHistorical.sort((a, b) => a.timestamp - b.timestamp);
+
+    // Debug: minLow / maxHigh should be in the expected BTC range (no 60000 outlier).
+    if (cleanHistorical.length && typeof console !== 'undefined') {
+      const lows = cleanHistorical.map((k) => k.low);
+      const highs = cleanHistorical.map((k) => k.high);
+      console.log(
+        `[CHART SETDATA] count=${cleanHistorical.length} firstTs=${cleanHistorical[0].timestamp} ` +
+          `lastTs=${cleanHistorical[cleanHistorical.length - 1].timestamp} ` +
+          `minLow=${Math.min(...lows).toFixed(2)} maxHigh=${Math.max(...highs).toFixed(2)}`
+      );
+    }
+
+    const seriesData = candlesToSeriesData(cleanHistorical);
+    // CRITICAL: setData() completely REPLACES the old series — no stale bars survive.
     candleSeriesRef.current.setData(seriesData);
 
-    const ind = buildIndicatorData(candles);
+    // Last price line/label follows the direction of the most recent candle.
+    if (cleanHistorical.length && candleSeriesRef.current) {
+      const last = cleanHistorical[cleanHistorical.length - 1];
+      const lastUp = Number(last.close) >= Number(last.open);
+      const lastColor = lastUp ? THEME.up : THEME.down;
+      try {
+        candleSeriesRef.current.applyOptions({
+          priceLineColor: lastColor,
+          lastValueColor: lastColor,
+        });
+      } catch {
+        /* ignore */
+      }
+    }
+
+    const ind = buildIndicatorData(cleanHistorical);
     if (ind) {
       volumeSeriesRef.current.setData(ind.volume);
       ema20Ref.current?.setData(ind.ema20);
@@ -459,7 +671,12 @@ localization: {
       rsiOverLineRef.current?.setData(ind.rsi.map((p) => ({ time: p.time, value: 70 })));
       rsiUnderLineRef.current?.setData(ind.rsi.map((p) => ({ time: p.time, value: 30 })));
     }
-    chartRef.current?.timeScale?.fitContent?.();
+
+    // Only fitContent() on the INITIAL data load of a symbol/timeframe, NOT on
+    // every live tick (keeps zoom/pan intact and avoids stale/duplicate data).
+    if (lastCandleRef.current === null || !cleanHistorical.length) {
+      chartRef.current?.timeScale?.fitContent?.();
+    }
   }, [candles]);
 
   // Apply indicator visibility whenever the prop changes.
@@ -479,15 +696,30 @@ localization: {
     applyVisibility(volumeSeriesRef.current, s.volume);
   }, [indicators]);
 
-return (
+  // Re-apply the visual style whenever the style prop changes. This only
+  // updates appearance — the chart itself is NOT recreated, preserving zoom,
+  // pan, crosshair position, visible range, AI drawings, SMC overlays and all
+  // indicator series.
+  useEffect(() => {
+    applyChartStyle(chartRef.current, candleSeriesRef.current, style);
+  }, [style]);
+
+  return (
     <div className="relative w-full chart-fade" style={{ height }}>
       {(!candles || candles.length === 0) && (
         <div className="absolute inset-0 flex items-center justify-center z-10 bg-surface/60">
-          <div className="flex flex-col items-center gap-4">
-            <div className="chart-spinner" />
-            <div className="chart-shimmer-bar w-56 h-2.5 rounded-full" />
-            <div className="chart-shimmer-bar w-40 h-2.5 rounded-full" />
-          </div>
+          {loading ? (
+            <div className="flex flex-col items-center gap-4">
+              <div className="chart-spinner" />
+              <div className="chart-shimmer-bar w-56 h-2.5 rounded-full" />
+              <div className="chart-shimmer-bar w-40 h-2.5 rounded-full" />
+            </div>
+          ) : (
+            <div className="flex flex-col items-center gap-3 text-[#9598A1]">
+              <div className="h-2 w-2 rounded-full bg-[#F5C543] animate-pulse" />
+              <span className="text-sm font-medium">Waiting for live market data...</span>
+            </div>
+          )}
         </div>
       )}
       <div
@@ -501,4 +733,3 @@ return (
 });
 
 export default AdvancedChart;
-

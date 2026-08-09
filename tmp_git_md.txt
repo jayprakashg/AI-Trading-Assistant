@@ -1,0 +1,18 @@
+﻿diff --git a/data/market_data.py b/data/market_data.py
+index e867e16..8b8b265 100644
+--- a/data/market_data.py
++++ b/data/market_data.py
+@@ -147,7 +147,12 @@ class MarketDataProvider:
+         # Volume that rises with the trend and expands on strength.
+         volume = 800 + np.abs(noise) * 40 + t * 6
+ 
+-        open_series = close - 0.4
++        # A realistic open uses the previous candle's close (random-walk gap).
++        # This naturally produces a mix of bullish (close > open) and bearish
++        # (close < open) candles, instead of forcing every candle bullish.
++        open_series = np.empty(limit)
++        open_series[0] = base_price + drift[0] + cycle[0] + noise[0] - 0.4
++        open_series[1:] = close[:-1]
+         high = np.maximum(open_series, close) + 0.6
+         low = np.minimum(open_series, close) - 0.6
+         data = pd.DataFrame(

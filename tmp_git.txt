@@ -1,0 +1,8 @@
+﻿ dashboard/frontend/src/App.jsx                     |  39 +-
+ .../src/components/chart/AdvancedChart.jsx         | 224 +++++++++--
+ .../frontend/src/components/layout/AppLayout.jsx   |  16 +-
+ .../src/components/market/MarketToolbar.jsx        |  16 +-
+ dashboard/frontend/src/pages/Markets.jsx           | 435 ++++++++++++++-------
+ dashboard/frontend/src/utils/indicators.js         |  10 +-
+ data/market_data.py                                |   7 +-
+ 7 files changed, 553 insertions(+), 194 deletions(-)

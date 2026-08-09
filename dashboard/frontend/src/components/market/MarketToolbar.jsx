@@ -8,6 +8,8 @@ import {
   FiBell,
   FiChevronDown,
   FiMaximize,
+  FiVolume2,
+  FiVolumeX,
 } from 'react-icons/fi';
 import { getMarketMeta } from '../../utils/marketMeta';
 
@@ -27,12 +29,14 @@ export default function MarketToolbar({
   onRefresh,
   onToggleIndicators,
   onToggleSmartMoney,
-  onToggleAlerts,
+onToggleAlerts,
   onToggleFullscreen,
   indicatorsOn = false,
   smartMoneyOn = false,
   alertsOn = false,
   connectionStatus = 'offline',
+  voiceEnabled = true,
+  onToggleVoice,
   favorites = DEFAULT_FAVORITES,
 }) {
   const [query, setQuery] = useState('');
@@ -112,9 +116,17 @@ export default function MarketToolbar({
         <FiPenTool size={13} />
         <span className="hidden md:inline">Drawing Tools</span>
       </button>
-      <button onClick={onToggleAlerts} className={toolBtn(alertsOn)}>
+<button onClick={onToggleAlerts} className={toolBtn(alertsOn)}>
         <FiBell size={13} />
         <span className="hidden sm:inline">Alerts</span>
+      </button>
+      <button
+        onClick={onToggleVoice}
+        className={toolBtn(voiceEnabled)}
+        title={voiceEnabled ? 'Voice alerts on' : 'Voice alerts off'}
+      >
+        {voiceEnabled ? <FiVolume2 size={13} /> : <FiVolumeX size={13} />}
+        <span className="hidden sm:inline">Voice</span>
       </button>
 
       {/* Symbol search */}

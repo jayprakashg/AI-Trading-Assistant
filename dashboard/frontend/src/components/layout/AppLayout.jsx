@@ -5,6 +5,7 @@ import Sidebar from './Sidebar';
 import Topbar from './Topbar';
 import { useSettings } from '../../hooks/useSettings';
 import { useWebSocket } from '../../hooks/useWebSocket';
+import { useMarket } from '../../context/MarketContext';
 
 // Pages that render full-width & full-height (no horizontal padding).
 const FULL_BLEED_ROUTES = new Set(['/', '/markets', '/build-strategy']);
@@ -25,14 +26,13 @@ export default function AppLayout() {
   const location = useLocation();
   const { settings, loading } = useSettings();
 
-  const [selectedSymbol, setSelectedSymbol] = useState(settings?.symbol || 'BTCUSDT');
-  const [selectedTimeframe, setSelectedTimeframe] = useState(settings?.timeframe || '1h');
+  const { symbol: selectedSymbol, timeframe: selectedTimeframe, setSymbol, setTimeframe } = useMarket();
 
-  // Sync from settings when loaded.
+  // Sync from settings when loaded (only when NOT already set by user).
   React.useEffect(() => {
-    if (settings?.symbol) setSelectedSymbol(settings.symbol);
-    if (settings?.timeframe) setSelectedTimeframe(settings.timeframe);
-  }, [settings?.symbol, settings?.timeframe]);
+    if (settings?.symbol) setSymbol(settings.symbol);
+    if (settings?.timeframe) setTimeframe(settings.timeframe);
+  }, [settings?.symbol, settings?.timeframe, setSymbol, setTimeframe]);
 
   const { status } = useWebSocket({
     symbol: selectedSymbol,
@@ -79,8 +79,8 @@ export default function AppLayout() {
           settings={settings}
           selectedSymbol={selectedSymbol}
           selectedTimeframe={selectedTimeframe}
-          onSymbolChange={setSelectedSymbol}
-          onTimeframeChange={setSelectedTimeframe}
+          onSymbolChange={setSymbol}
+          onTimeframeChange={setTimeframe}
           connectionStatus={status}
           onMenuClick={() => setMobileOpen(true)}
         />

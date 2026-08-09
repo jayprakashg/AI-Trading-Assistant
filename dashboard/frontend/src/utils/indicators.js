@@ -10,11 +10,11 @@
  * @returns {number[]} EMA aligned with input (leading nulls).
  */
 
-// Premium volume colour palette (matches institutional-teal/red accents).
-const VOLUME_UP = 'rgba(38,166,154,0.45)';
-const VOLUME_DOWN = 'rgba(239,83,80,0.45)';
-const VOLUME_UP_HOVER = 'rgba(38,166,154,0.7)';
-const VOLUME_DOWN_HOVER = 'rgba(239,83,80,0.7)';
+// Premium volume colour palette (matches candle bullish/bearish colors).
+const VOLUME_UP = 'rgba(34,197,94,0.5)';
+const VOLUME_DOWN = 'rgba(239,68,68,0.5)';
+const VOLUME_UP_HOVER = 'rgba(34,197,94,0.7)';
+const VOLUME_DOWN_HOVER = 'rgba(239,68,68,0.7)';
 export function ema(values, period) {
   const k = 2 / (period + 1);
   const out = new Array(values.length).fill(null);

@@ -1,0 +1,20 @@
+﻿ M dashboard/frontend/src/App.jsx
+ M dashboard/frontend/src/components/chart/AdvancedChart.jsx
+ M dashboard/frontend/src/components/layout/AppLayout.jsx
+ M dashboard/frontend/src/components/market/MarketToolbar.jsx
+ M dashboard/frontend/src/pages/Markets.jsx
+ M dashboard/frontend/src/utils/indicators.js
+ M data/market_data.py
+?? dashboard/frontend/src/components/market/AllAnalysisPanel.jsx
+?? dashboard/frontend/src/components/market/HighProbabilityPopup.jsx
+?? dashboard/frontend/src/components/market/RecentSignals.jsx
+?? dashboard/frontend/src/context/MarketContext.jsx
+?? dashboard/frontend/src/context/SignalMonitorContext.jsx
+?? dashboard/frontend/src/hooks/useLivePrice.js
+?? dashboard/frontend/src/utils/analysisChecks.js
+?? dashboard/frontend/src/utils/candleCleaner.js
+?? tmp_git.txt
+?? tmp_git2.txt
+?? tmp_probe.txt
+?? tmp_verify_live.py
+?? tmp_verify_live_out.txt

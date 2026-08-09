@@ -1,0 +1,14 @@
+﻿data_source: LIVE
+BTCUSDT supported: True
+ETHUSDT supported: True
+XAUUSD supported: False
+XRPUSDT supported: True
+fetch_ohlcv rows: 5
+index dtype: datetime64[ms]
+last index: 2026-08-08 10:45:00
+last close: 65010.05
+
+=== fetch_live_tick x3 (real live forming candle) ===
+[0] price=65010.05 ts=1786185900 source=ticker o=65010.01 h=65012.12 l=65010.00 c=65010.05
+[1] price=65010.05 ts=1786185900 source=ticker o=65010.01 h=65012.12 l=65010.00 c=65010.05
+[2] price=65010.05 ts=1786185900 source=ticker o=65010.01 h=65012.12 l=65010.00 c=65010.05

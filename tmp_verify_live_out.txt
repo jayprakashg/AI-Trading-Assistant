@@ -1,0 +1,7 @@
+﻿=== Test 1: explicit LIVE provider ===
+data_source: LIVE
+BTCUSDT supported: True
+fetch_ohlcv rows: 5
+index dtype: datetime64[us, UTC]
+last index: 2026-08-08 10:46:41.270450+00:00
+last close: 60001.57944679139

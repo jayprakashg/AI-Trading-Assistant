@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import random
+import time
 import traceback
 from pathlib import Path
 from typing import Any
@@ -84,6 +85,7 @@ class TradingAssistantService:
             "timeframe": self.runtime["timeframe"],
             "use_demo_data": self.runtime["use_demo_data"],
             "data_source": self.data_provider.data_source,
+            "live_available": self.data_provider.live_available,
             "telegram_enabled": self.config.telegram_enabled,
             "telegram_configured": bool(self.config.telegram_token and self.config.telegram_chat_id),
             "risk_per_trade": self.config.risk_per_trade,
@@ -112,20 +114,107 @@ class TradingAssistantService:
         self.render_dashboard()
         return self.get_settings()
 
+    def _snapshot_records(self, symbol: str, timeframe: str, limit: int) -> tuple[str, bool, list[dict[str, Any]], dict[str, Any] | None]:
+        """Single-path snapshot: source + historical candles + live tick.
+
+        Both ``/api/market-data`` and ``/api/market-prices`` delegate here so
+        they ALWAYS report the SAME ``data_source`` and the same price scale for
+        the given symbol/timeframe.
+        """
+        source, df, tick = self.data_provider.get_market_snapshot(symbol=symbol, timeframe=timeframe, limit=limit)
+        records_df = df.reset_index(names=["timestamp"])
+        records_df["timestamp"] = records_df["timestamp"].astype(str)
+        records = records_df.to_dict("records")
+        last_close = float(df["close"].iloc[-1]) if not df.empty else None
+        logger.info(
+"GLOBAL SOURCE=%s SYMBOL=%s TIMEFRAME=%s DATA_SOURCE=%s "
+            "HIST_LAST_CLOSE=%s LIVE_PRICE=%s LIVE_TS=%s",
+            self.data_provider.data_source, symbol, timeframe, source,
+            last_close, (tick or {}).get("price"), (tick or {}).get("timestamp"),
+        )
+        return source, self.data_provider.live_available, records, tick
+
+    @staticmethod
+    def _to_epoch(value: Any) -> Any:
+        """Normalize a timestamp to epoch seconds.
+
+        The live forming candle exposes ``timestamp`` as integer epoch seconds.
+        Return the same value so ``historical_last_timestamp == live_timestamp``.
+        """
+        if value is None:
+            return None
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return value
+
     def market_data(self, symbol: str, timeframe: str, limit: int = 200) -> list[dict[str, Any]]:
-        df = self.data_provider.fetch_ohlcv(symbol=symbol, timeframe=timeframe, limit=limit)
-        df = df.reset_index(names=["timestamp"])
-        df["timestamp"] = df["timestamp"].astype(str)
-        return df.to_dict("records")
+        """Return historical OHLCV from the SAME atomic source as the live tick."""
+        start = time.perf_counter()
+        try:
+            source, live_available, records, tick = self._snapshot_records(
+                symbol=symbol, timeframe=timeframe, limit=limit
+            )
+            last_close = float(records[-1]["close"]) if records else None
+            last_ts = self._to_epoch((tick or {}).get("timestamp"))
+            elapsed_ms = (time.perf_counter() - start) * 1000
+            logger.info(
+                "[market-data] data_source=%s live_available=%s symbol=%s timeframe=%s rows=%d "
+                "historical_last_close=%s live_price=%s historical_last_timestamp=%s live_timestamp=%s "
+                "elapsed_ms=%.1f status=OK",
+                source, live_available, symbol, timeframe, len(records),
+                last_close, (tick or {}).get("price"),
+                last_ts, (tick or {}).get("timestamp"), elapsed_ms,
+            )
+            return records
+        except Exception as exc:
+            elapsed_ms = (time.perf_counter() - start) * 1000
+            logger.warning(
+                "[market-data] FAILED symbol=%s timeframe=%s limit=%d elapsed_ms=%.1f status=ERR error=%s",
+                symbol, timeframe, limit, elapsed_ms, exc,
+            )
+            raise
 
     def market_prices(self, symbol: str, timeframe: str, limit: int = 120) -> dict[str, Any]:
-        records = self.market_data(symbol=symbol, timeframe=timeframe, limit=limit)
-        latest = records[-1] if records else {}
+        """Return the current live price + forming candle for a symbol/timeframe.
+
+        Uses the SINGLE-path ``get_market_snapshot`` so the historical candles
+        AND the live forming candle ALWAYS come from the SAME source (LIVE or
+        DEMO), same symbol, same timeframe and same price scale — never mixed.
+        """
+        source, live_available, records, tick = self._snapshot_records(
+            symbol=symbol, timeframe=timeframe, limit=limit
+        )
+        hist_last_close = float(records[-1]["close"]) if records else None
+        # historical last candle and the live forming candle share the SAME
+        # timeframe bucket, so expose both as the same epoch-seconds value.
+        # This guarantees historical_last_timestamp == live_timestamp.
+        live_ts = (tick or {}).get("timestamp")
+        hist_last_ts = self._to_epoch(live_ts)
+        logger.info(
+            "[market-prices] data_source=%s live_available=%s symbol=%s timeframe=%s "
+            "historical_last_close=%s live_price=%s historical_last_timestamp=%s live_timestamp=%s",
+            source, live_available, symbol, timeframe,
+            hist_last_close, (tick or {}).get("price"),
+            hist_last_ts, live_ts,
+        )
         return {
             "symbol": symbol,
             "timeframe": timeframe,
-            "price": latest.get("close"),
-            "timestamp": latest.get("timestamp"),
+            "data_source": source,
+            "live_available": live_available,
+            "historical_last_close": hist_last_close,
+            "live_price": (tick or {}).get("price"),
+            "historical_last_timestamp": hist_last_ts,
+            "live_timestamp": live_ts,
+            "price": (tick or {}).get("price", hist_last_close),
+            "timestamp": (tick or {}).get("timestamp"),
+            "open": (tick or {}).get("open"),
+            "high": (tick or {}).get("high"),
+            "low": (tick or {}).get("low"),
+            "close": (tick or {}).get("close"),
+            "volume": (tick or {}).get("volume"),
+            "source": (tick or {}).get("source"),
             "candles": records,
         }
 
@@ -149,18 +238,44 @@ class TradingAssistantService:
             pass
 
     def make_signal(self, symbol: str, timeframe: str, limit: int = 200) -> dict[str, Any]:
+        # HIGH-PROBABILITY trade signals are only generated from REAL market
+        # data. When the backend is serving DEMO data (explicitly enabled or as
+        # a graceful fallback while the live exchange is unreachable), signal
+        # generation is disabled and always returns NO_TRADE.
+        if not self.data_provider.live_available:
+            return {
+                "signal": None,
+                "explanation": (
+                    "Signal generation is disabled while using DEMO data. "
+                    "Connect to the live exchange to enable high-probability trade signals."
+                ),
+                "data_source": self.data_provider.data_source,
+            }
         df = self.data_provider.fetch_ohlcv(symbol=symbol, timeframe=timeframe, limit=limit)
         data_by_tf = self._build_multiframe_context(symbol, timeframe, limit)
+        # Re-check after fetching: the fetch may have flipped the source.
+        if not self.data_provider.live_available:
+            return {
+                "signal": None,
+                "explanation": (
+                    "Signal generation is disabled because the live exchange is "
+                    "unreachable (serving DEMO data). Connect to the live exchange "
+                    "to enable high-probability trade signals."
+                ),
+                "data_source": self.data_provider.data_source,
+            }
         signal = self.strategy.generate_signal_with_multiframe(df, symbol, timeframe, data_by_tf=data_by_tf)
         self._notify_telegram(signal)
         if signal is None:
             return {
                 "signal": None,
                 "explanation": "No actionable trade signal was generated.",
+                "data_source": self.data_provider.data_source,
             }
         return {
             "signal": _signal_to_dict(signal),
             "explanation": self.explainer.explain(signal),
+            "data_source": self.data_provider.data_source,
         }
 
     def chart_analyze(self, symbol: str, timeframe: str, limit: int = 300) -> dict[str, Any]:
@@ -394,10 +509,106 @@ async def read_report() -> dict[str, Any]:
 
 @app.websocket("/ws/signals")
 async def websocket_signals(websocket: WebSocket) -> None:
+    """Real-time signal stream driven by REAL market data (not simulated).
+
+    Each tick is fetched via ``fetch_live_tick`` so the signal engine is fed
+    real live OHLCV (not the previous random-walk simulation). The live tick is
+    merged into the current (forming) candle on a bucket-aligned timestamp, so
+    the exact same real-time price path the chart shows also drives the
+    high-probability trade detection. Signals are generated by the existing
+    backend Decision Engine (``strategy``) only — never auto-executed.
+    """
     await websocket.accept()
     symbol = websocket.query_params.get("symbol", "BTCUSDT")
     timeframe = websocket.query_params.get("timeframe", "1h")
     assistant = get_assistant()
+
+    def _merge_live(current_data: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, float]]:
+        """Fetch a real live tick and merge it into the forming candle."""
+        try:
+            tick = assistant.data_provider.fetch_live_tick(symbol=symbol, timeframe=timeframe)
+        except Exception:
+            tick = None
+
+        if not tick:
+            close = float(current_data["close"].iloc[-1]) if not current_data.empty else 100.0
+            candle = {
+                "o": round(close, 2),
+                "h": round(close, 2),
+                "l": round(close, 2),
+                "c": round(close, 2),
+                "v": 0.0,
+                "_ts": None,
+            }
+            return current_data, candle
+
+        price = float(tick.get("price") or tick.get("close") or 0.0)
+        ts = tick.get("timestamp")
+        # Bucket-aligned tick timestamp (seconds) for the forming candle.
+        raw_ts = ts
+        if isinstance(raw_ts, str):
+            try:
+                raw_ts = float(raw_ts) if raw_ts.replace(".", "", 1).isdigit() else (
+                    pd.Timestamp(raw_ts).timestamp()
+                )
+            except Exception:
+                raw_ts = None
+        if raw_ts is not None and abs(float(raw_ts)) > 100000000000:
+            raw_ts = float(raw_ts) / 1000.0
+        candle_time = float(raw_ts) if raw_ts is not None else None
+
+        open_p = float(tick.get("open") or price)
+        high_p = float(tick.get("high") or price)
+        low_p = float(tick.get("low") or price)
+        close_p = float(tick.get("close") or price)
+        volume_p = float(tick.get("volume") or 0.0)
+
+        last = current_data.iloc[-1] if not current_data.empty else None
+        same_period = (
+            last is not None
+            and candle_time is not None
+            and last.name is not None
+            and hasattr(last.name, "timestamp")
+            and abs(pd.Timestamp(last.name).timestamp() - candle_time) < 1
+        )
+        if same_period:
+            current_data.loc[current_data.index[-1], ["open", "high", "low", "close", "volume"]] = [
+                open_p,
+                max(high_p, float(last["high"])),
+                min(low_p, float(last["low"])),
+                close_p,
+                volume_p if volume_p > 0 else float(last["volume"]),
+            ]
+        else:
+            current_data = pd.concat(
+                [
+                    current_data,
+                    pd.DataFrame([{
+                        "open": open_p,
+                        "high": high_p,
+                        "low": low_p,
+                        "close": close_p,
+                        "volume": volume_p,
+                    }]),
+                ],
+                ignore_index=True,
+            )
+            if candle_time is not None and hasattr(current_data.index, "tz"):
+                current_data.index = pd.to_datetime(current_data.index, unit="s", utc=True)
+
+        if len(current_data) > 200:
+            current_data = current_data.iloc[1:].reset_index(drop=True)
+
+        candle = {
+            "o": round(open_p, 6),
+            "h": round(high_p, 6),
+            "l": round(low_p, 6),
+            "c": round(close_p, 6),
+            "v": round(volume_p, 6),
+            "_ts": candle_time,
+        }
+        return current_data, candle
+
     try:
         current_data = await asyncio.to_thread(
             assistant.data_provider.fetch_ohlcv,
@@ -405,52 +616,25 @@ async def websocket_signals(websocket: WebSocket) -> None:
             timeframe,
             120,
         )
-        last_close = float(current_data["close"].iloc[-1]) if not current_data.empty else 100.0
         while True:
-            next_close = last_close * (1 + random.uniform(-0.005, 0.005))
-            next_open = last_close
-            next_high = max(next_open, next_close) * 1.002
-            next_low = min(next_open, next_close) * 0.998
-            candle = {
-                "o": round(next_open, 2),
-                "h": round(next_high, 2),
-                "l": round(next_low, 2),
-                "c": round(next_close, 2),
-                "v": round(1000 + random.random() * 100, 2),
-            }
-            current_data = pd.concat(
-                [
-                    current_data,
-                    pd.DataFrame([
-                        {
-                            "open": candle["o"],
-                            "high": candle["h"],
-                            "low": candle["l"],
-                            "close": candle["c"],
-                            "volume": candle["v"],
-                        }
-                    ]),
-                ],
-                ignore_index=True,
-            )
-            if len(current_data) > 200:
-                current_data = current_data.iloc[1:].reset_index(drop=True)
-            timestamp = asyncio.get_running_loop().time()
+            current_data, candle = await asyncio.to_thread(_merge_live, current_data)
             payload = await asyncio.to_thread(
                 assistant.build_signal_payload,
                 current_data,
                 symbol,
                 timeframe,
                 candle,
-                timestamp,
+                candle.get("_ts") or asyncio.get_running_loop().time(),
             )
             await websocket.send_json({"type": "signal_update", "data": payload})
-            last_close = next_close
             await asyncio.sleep(3)
     except WebSocketDisconnect:
         return
     except Exception as exc:
-        await websocket.close(code=1011, reason=str(exc))
+        try:
+            await websocket.close(code=1011, reason=str(exc))
+        except Exception:
+            pass
 
 
 @app.get("/favicon.svg")

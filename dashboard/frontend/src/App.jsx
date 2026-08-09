@@ -2,6 +2,9 @@ import React, { lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider } from './context/ToastContext';
+import { MarketProvider } from './context/MarketContext';
+import { SignalMonitorProvider } from './context/SignalMonitorContext';
+import HighProbabilityPopup from './components/market/HighProbabilityPopup';
 import ErrorBoundary from './components/ErrorBoundary';
 import AppLayout from './components/layout/AppLayout';
 import Loader from './components/ui/Loader';
@@ -34,21 +37,27 @@ function App() {
       <ThemeProvider>
         <ToastProvider>
           <BrowserRouter>
-            <Suspense fallback={<RouteFallback />}>
-              <Routes>
-                <Route element={<AppLayout />}>
-                  <Route path="/" element={<Dashboard />} />
-                  <Route path="/markets" element={<Markets />} />
-                  <Route path="/build-strategy" element={<BuildStrategy />} />
-                  <Route path="/signals" element={<Signals />} />
-                  <Route path="/paper-trading" element={<PaperTrading />} />
-                  <Route path="/trade-journal" element={<TradeJournal />} />
-                  <Route path="/analytics" element={<Analytics />} />
-                  <Route path="/settings" element={<Settings />} />
-                  <Route path="*" element={<Navigate to="/" replace />} />
-                </Route>
-              </Routes>
-            </Suspense>
+            <MarketProvider>
+              <SignalMonitorProvider>
+                <Suspense fallback={<RouteFallback />}>
+                  <Routes>
+                    <Route element={<AppLayout />}>
+                      <Route path="/" element={<Dashboard />} />
+                      <Route path="/markets" element={<Markets />} />
+                      <Route path="/build-strategy" element={<BuildStrategy />} />
+                      <Route path="/signals" element={<Signals />} />
+                      <Route path="/paper-trading" element={<PaperTrading />} />
+                      <Route path="/trade-journal" element={<TradeJournal />} />
+                      <Route path="/analytics" element={<Analytics />} />
+                      <Route path="/settings" element={<Settings />} />
+                      <Route path="*" element={<Navigate to="/" replace />} />
+                    </Route>
+                  </Routes>
+                </Suspense>
+                {/* Global high-probability popup — renders on any page */}
+                <HighProbabilityPopup />
+              </SignalMonitorProvider>
+            </MarketProvider>
           </BrowserRouter>
         </ToastProvider>
       </ThemeProvider>
